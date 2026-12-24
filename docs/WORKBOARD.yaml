@@ -271,7 +271,7 @@ packages:
   milestone: M0
   title: Environment, CI and secrets baseline
   type: foundation
-  status: in_review
+  status: done
   depends_on:
   - M0-01
   owner: orchestrator
@@ -320,6 +320,7 @@ packages:
   - M0-02 migration check is an explicitly documented placeholder until M0-03.
   - Branch protection API returned 403 on the private repository; owner decision on plan/publicity/policy-only control is
     documented in RUNBOOK and required before M0-03.
+  - 'Independent review: APPROVE by m0-02-reviewer-5 (0 blocker/major/minor), target 09ff48840bc1cd5d522c14054aaa6efbcc871686.'
   risk: Docker/WSL и нативные модули DSH
   write_scope:
   - .github/workflows/
@@ -361,14 +362,32 @@ packages:
     by: orchestrator
     reason: M0-02 implementation and CI verified; awaiting independent review
     ref: 09ff48840bc1cd5d522c14054aaa6efbcc871686
+  - from: in_review
+    to: approved
+    at: '2026-12-24'
+    by: m0-02-reviewer-5
+    reason: APPROVE; 0 blocker/major/minor
+    ref: 09ff48840bc1cd5d522c14054aaa6efbcc871686
+  - from: approved
+    to: merged
+    at: '2026-12-24'
+    by: orchestrator
+    reason: Package commits are on main; review target approved
+    ref: 09ff48840bc1cd5d522c14054aaa6efbcc871686
+  - from: merged
+    to: done
+    at: '2026-12-24'
+    by: orchestrator
+    reason: Review evidence recorded; M0-02 closed
+    ref: a637d68feb70c35d4083d97743b087f055810235
   human_gate: false
   review:
     required: true
-    reviewer: null
-    verdict: null
+    reviewer: m0-02-reviewer-5
+    verdict: APPROVE
     base_sha: 2a649730e037ec18ef8fb6cb2b92cff3f7cea21b
     head_sha: 09ff48840bc1cd5d522c14054aaa6efbcc871686
-    approved_sha: null
+    approved_sha: 09ff48840bc1cd5d522c14054aaa6efbcc871686
     ci_run: 'push run 51659363041 success on 09ff48840bc1cd5d522c14054aaa6efbcc871686; PR path run 51657854418 success on
       bd24439 (test PR #1, closed)'
   inputs:
