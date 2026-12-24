@@ -54,7 +54,7 @@
 | `@nestjs/locks` | 1.0.1 | **не сейчас** | BullMQ Job Schedulers + PostgreSQL advisory locks покрывают наши задачи; не добавлять третий механизм. |
 | `@nestjs/resilience` | 1.0.0 | **spike для read-only вызовов** | Таймауты/retry/circuit breaker для GET; для денежных write-команд — только наша политика unknown/reconciliation. |
 | `@nestjs/observe` | 0.3.32 | **подождать** | 0.x на критическом пути; используем Pino + Sentry + OTel, позже можно перейти. |
-| `@nestjs/drizzle` | 0.0.2 | **spike** | Официальная обвязка, но 0.0.2; если не подходит — тонкий провайдер Drizzle. |
+| `@nestjs/drizzle` | 0.0.2 | **не брать** | Только DI-обвязка/auto-close; для одного Pool достаточно тонкого провайдера `pg.Pool` + Drizzle (DEC-0010). |
 | `@nestjs/config` | 12.1.2 | **взять** | Конфиг + Zod-валидация env. |
 | `@nestjs/terminus` | 12.2.1 | **взять** | Health checks. |
 | `@nestjs/throttler` | 6.8.0 | **взять** | Базовый rate limiting; общий store сделать через `rate-limiter-flexible`/Valkey (пакет `nestjs-throttler-storage-redis` не заявляет Nest 12). |
@@ -162,6 +162,7 @@
 | CI | брать | GitHub Actions | Не строить CI |
 | Dependency updates | брать | Renovate/Dependabot | Автоматизация |
 | Security scans | брать | OSV/gitleaks/`pnpm audit` | В CI |
+| Test DB | брать | Testcontainers 12.2.3 + `@testcontainers/postgresql` | Реальный PostgreSQL 18.7 в integration CI; не мокать БД |
 | External security audit | опционально | внешний аудит/пентест | Проектное решение M6; не гейт каждого пакета |
 | Audit log | писать сами | append-only audit table | Доменный/финансовый аудит; не admin-панель |
 | Analytics | писать SQL-агрегаты | Postgres views; BI-платформа позже при необходимости | Не строить BI/admin-панель |
