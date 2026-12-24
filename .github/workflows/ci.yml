@@ -52,3 +52,38 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
       - run: pnpm test:integration
+
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Validate Compose configuration
+        run: docker compose config --quiet
+
+      - name: Build images
+        run: docker compose build
+
+      - name: Start the stack
+        run: docker compose up -d --wait --wait-timeout 180
+
+      - name: Verify migration, API health and worker logs
+        run: |
+          docker compose ps
+          docker compose ps --status running --services | grep -qx worker
+          docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U mlmvpn -d mlmvpn \
+            -c "SELECT count(*) FROM drizzle.__drizzle_migrations;"
+          docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U mlmvpn -d mlmvpn \
+            -c "SELECT id, name FROM runtime_probe LIMIT 0;"
+          curl --fail --silent --show-error http://127.0.0.1:3000/health
+          docker compose logs migrate api worker
+
+      - name: Verify worker graceful shutdown on SIGTERM
+        run: |
+          docker compose stop worker
+          docker compose logs worker | grep -q "Worker stopped after SIGTERM"
+
+      - name: Stop the stack
+        if: always()
+        run: docker compose down --volumes --remove-orphans

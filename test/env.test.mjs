@@ -13,8 +13,17 @@ describe('loadEnv', () => {
   test('loads and coerces a valid environment', () => {
     const env = loadEnv(validEnv);
     expect(env.NODE_ENV).toBe('test');
+    expect(env.HOST).toBe('127.0.0.1');
     expect(env.PORT).toBe(3000);
     expect(env.DATABASE_URL).toBe(validEnv.DATABASE_URL);
+  });
+
+  test('accepts an explicit HOST for container binds', () => {
+    expect(loadEnv({ ...validEnv, HOST: '0.0.0.0' }).HOST).toBe('0.0.0.0');
+  });
+
+  test('rejects an empty HOST', () => {
+    expect(() => loadEnv({ ...validEnv, HOST: '   ' })).toThrow(/HOST/);
   });
 
   test('rejects an environment without a database URL', () => {

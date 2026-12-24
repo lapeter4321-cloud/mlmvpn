@@ -1,5 +1,17 @@
 name: mlmvpn
 
+x-app: &app
+  image: mlmvpn-runtime:m0-03
+  build:
+    context: .
+    dockerfile: Dockerfile
+  environment: &app-env
+    NODE_ENV: production
+    DATABASE_URL: postgresql://mlmvpn:mlmvpn@postgres:5432/mlmvpn
+    VALKEY_URL: redis://valkey:6379
+    # Local compose only. Override AUTH_SECRET through .env or the environment; never ship this value.
+    AUTH_SECRET: ${AUTH_SECRET:-0123456789abcdef0123456789abcdef}
+
 services:
   postgres:
     image: postgres:18.7
@@ -29,6 +41,47 @@ services:
       interval: 2s
       timeout: 2s
       retries: 30
+
+  migrate:
+    <<: *app
+    command: ["node", "dist/db/migrate.js"]
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    environment:
+      <<: *app-env
+      HOST: 0.0.0.0
+      PORT: "3000"
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(async (r) => process.exit(r.ok && (await r.json()).status === 'ok' ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+
+  worker:
+    <<: *app
+    command: ["node", "dist/worker/main.js"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 
 volumes:
   pgdata:

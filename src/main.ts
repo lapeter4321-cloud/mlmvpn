@@ -10,7 +10,7 @@ async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule);
   configureApp(app);
   app.enableShutdownHooks();
-  await app.listen(env.PORT);
+  await app.listen(env.PORT, env.HOST);
 }
 
 await bootstrap();

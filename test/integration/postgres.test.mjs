@@ -17,6 +17,7 @@ const uuidV7Pattern =
 describe('PostgreSQL 18.7 runtime integration', () => {
   const envOverrides = {
     NODE_ENV: 'test',
+    HOST: '127.0.0.1',
     DATABASE_URL: '',
     VALKEY_URL: 'redis://127.0.0.1:6380',
     AUTH_SECRET: '0123456789abcdef0123456789abcdef',

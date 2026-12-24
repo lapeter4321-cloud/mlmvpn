@@ -5,6 +5,7 @@ import { AppModule } from '../../dist/app.module.js';
 import { configureApp } from '../../dist/app.setup.js';
 
 const testEnv = {
+  HOST: '127.0.0.1',
   PORT: '3000',
   DATABASE_URL: 'postgresql://mlmvpn:mlmvpn@127.0.0.1:5433/mlmvpn',
   VALKEY_URL: 'redis://127.0.0.1:6380',

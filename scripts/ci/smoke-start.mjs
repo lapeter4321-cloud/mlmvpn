@@ -82,6 +82,7 @@ const child = spawn(process.execPath, ['dist/main.js'], {
   env: {
     ...process.env,
     NODE_ENV: 'test',
+    HOST: '127.0.0.1',
     PORT: String(port),
     DATABASE_URL: process.env.DATABASE_URL ?? 'postgresql://mlmvpn:mlmvpn@localhost:5433/mlmvpn',
     VALKEY_URL: process.env.VALKEY_URL ?? 'redis://localhost:6380',
