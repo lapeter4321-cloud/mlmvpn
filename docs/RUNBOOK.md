@@ -11,7 +11,7 @@
   $env:PATH = "C:\dev\node-v24.24.0-win-x64;$env:PATH"
   node --version
   ```
-- pnpm: 12.30.1. Проверка: `pnpm --version`. (M0-02 audit нашёл critical в 12.5.1; обновлено в пределах 12.x, см. DEC-0007.)
+- pnpm: 12.30.1. Проверка: `pnpm --version`. (M0-02 security review подтвердил GHSA-jg5c-8mvg-5wph для pnpm 12.5.1; обновлено в пределах 12.x, см. DEC-0007/DEC-0008.)
 - Установка зависимостей: `pnpm install`; проверка: `pnpm verify` (typecheck, lint, build, tests).
 - Версия Node закреплена в `.node-version`; CI использует Node 24.24.0.
 
@@ -34,8 +34,8 @@ pnpm services:down   # остановить контейнеры
 - GitHub Actions workflow: `.github/workflows/ci.yml`; remote `origin` — `https://github.com/lapeter4321-cloud/mlmvpn.git`.
 - На push в `main` и PR: Node 24.24.0, pnpm 12.30.1, `pnpm install --frozen-lockfile`, `pnpm verify`, `pnpm migration:check`, `pnpm audit --audit-level=high`, gitleaks.
 - Сейчас это **hello/skeleton CI**: настоящие typecheck/lint/test/build приложения и Drizzle-миграции включаются в M0-03; шаг migration пока является заглушкой и не является реальной проверкой миграций.
-- CI должен быть зелёным до перевода пакета в review. Ветка `main` — источник истины; branch protection нужно включить в настройках GitHub (после этого прямые push в `main` запрещены).
-- Проверено 2026-12-24: GitHub Actions run `51655820913` на коммите `19e9e17` — success; шаги install, verify, migration:check, audit и gitleaks прошли. Gitleaks использует `.gitleaks.toml` с точечным allowlist для известных синтетических примеров в CYV reference и env-тесте.
+- CI должен быть зелёным до перевода пакета в review. Ветка `main` — источник истины; branch protection API на приватном репозитории вернул 403, поэтому защита пока не включена и прямые push возможны. Решение владельца (тариф GitHub/публичность/процедурный контроль) нужно до M0-03.
+- Проверено 2026-12-24: GitHub Actions run `51656073527` на коммите `f29d077` — success; шаги install, verify, migration:check, audit и gitleaks прошли. Gitleaks использует `.gitleaks.toml` с точечным allowlist для известных синтетических примеров в CYV reference и env-тесте; checkout настроен на полную историю (`fetch-depth: 0`) для многокоммитных PR/push.
 
 ## 4. Секреты
 
@@ -54,7 +54,6 @@ pnpm services:down   # остановить контейнеры
 
 ## 6. Открытые пункты M0-02
 
-- Настроить branch protection для `main`.
-- Подтвердить, что GitHub Actions workflow проходит на удалённом репозитории.
+- Branch protection для `main`: API вернул 403; нужно решение владельца (тариф/публичность/процедурный контроль).
 - Перенести реальные typecheck/lint/test/build и migration check в M0-03.
 - Обновить глобальный Node или закрепить portable-путь для всех будущих сессий DSH.

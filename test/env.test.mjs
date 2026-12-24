@@ -22,3 +22,11 @@ test('rejects an environment without a database URL', () => {
   delete incomplete.DATABASE_URL;
   assert.throws(() => loadEnv(incomplete), /DATABASE_URL/);
 });
+
+test('rejects a short auth secret', () => {
+  assert.throws(() => loadEnv({ ...validEnv, AUTH_SECRET: 'too-short' }), /AUTH_SECRET/);
+});
+
+test('rejects an invalid Valkey URL', () => {
+  assert.throws(() => loadEnv({ ...validEnv, VALKEY_URL: 'not-a-url' }), /VALKEY_URL/);
+});

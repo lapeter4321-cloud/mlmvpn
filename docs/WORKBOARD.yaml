@@ -304,13 +304,14 @@ packages:
   - 'GitHub Actions run 51656073527 on f29d077dd1acfa66c0c563a8f72d5d786b9eab34: success (install, verify, migration:check
     placeholder, audit, gitleaks).'
   - 'Local verify: pnpm 12.30.1 + Node 24.24.0; typecheck, lint, build and 2 tests pass.'
-  - 'pnpm audit --audit-level=high: no known vulnerabilities after DEC-0007 upgrade; earlier run found critical in pnpm 12.5.1.'
+  - 'Security review/GHSA-jg5c-8mvg-5wph: pnpm 12.5.1 affected (critical), patched >=12.10.0; upgraded to 12.30.1; final pnpm audit: no known vulnerabilities.'
   - Node 24.24.0 portable at C:\dev\node-v24.24.0-win-x64; user PATH updated; CI uses 24.24.0.
   - 'Docker/WSL smoke: postgres:18.7 healthy on 127.0.0.1:5433; valkey:9.2 healthy on 127.0.0.1:6380; mlmvpn containers stopped
     after smoke.'
   - Gitleaks first run found 3 synthetic examples (CYV docs idempotency UUIDs and env test); allowlisted in .gitleaks.toml;
     rerun green.
   - M0-02 migration check is an explicitly documented placeholder until M0-03.
+  - Branch protection API returned 403 on the private repository; owner decision on plan/publicity/policy-only control is documented in RUNBOOK and required before M0-03.
   risk: Docker/WSL и нативные модули DSH
   write_scope:
   - .github/workflows/
@@ -363,7 +364,7 @@ packages:
   inputs:
   - docs/WORKBOARD.yaml M0-02
   - docs/DEVELOPMENT_SYSTEM.md
-  - docs/DECISIONS.md DEC-0002 and DEC-0007
+  - docs/DECISIONS.md DEC-0002, DEC-0007 and DEC-0008
   - .env.example
   - Node 24.24.0 LTS
   - Docker/WSL PostgreSQL + Valkey smoke
