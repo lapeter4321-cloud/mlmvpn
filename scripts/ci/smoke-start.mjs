@@ -5,6 +5,7 @@ import process from 'node:process';
 import { clearTimeout, setTimeout } from 'node:timers';
 
 const HEALTH_TIMEOUT_MS = 15_000;
+const REQUEST_TIMEOUT_MS = 5_000;
 const SHUTDOWN_TIMEOUT_MS = 5_000;
 
 function delay(ms) {
@@ -48,7 +49,9 @@ async function waitForHealth(port, child, readOutput) {
       throw new Error(`Server exited with code ${child.exitCode} before becoming healthy.\n${readOutput()}`);
     }
     try {
-      const response = await globalThis.fetch(`http://127.0.0.1:${port}/health`);
+      const response = await globalThis.fetch(`http://127.0.0.1:${port}/health`, {
+        signal: globalThis.AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
       if (response.ok) {
         const body = await response.json();
         if (body.status === 'ok') {
@@ -68,6 +71,7 @@ function postEcho(port, message) {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ message }),
+    signal: globalThis.AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
 }
 

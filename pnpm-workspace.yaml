@@ -1,6 +1,12 @@
 # pnpm 12 reads project settings from this file (the package.json "pnpm" field is ignored).
-# Neither dependency's install script is needed: @scarf/scarf is telemetry and
-# @parcel/watcher is only used by Jest watch mode.
+# None of these install scripts is needed: @scarf/scarf is telemetry, @parcel/watcher
+# is only used by Jest watch mode, esbuild resolves its prebuilt platform binary as an
+# optional dependency, and ssh2/cpu-features/protobufjs are only pulled in transitively
+# by Testcontainers' Docker client (no SSH or native compilation is used).
 allowBuilds:
   '@parcel/watcher': false
   '@scarf/scarf': false
+  cpu-features: false
+  esbuild: false
+  protobufjs: false
+  ssh2: false
