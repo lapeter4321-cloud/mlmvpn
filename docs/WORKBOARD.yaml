@@ -271,7 +271,7 @@ packages:
   milestone: M0
   title: Environment, CI and secrets baseline
   type: foundation
-  status: backlog
+  status: in_progress
   depends_on:
   - M0-01
   owner: orchestrator
@@ -296,7 +296,8 @@ packages:
   - pnpm verify on empty skeleton
   - docker compose smoke
   - secret scan
-  evidence: []
+  evidence:
+  - 'Remote origin added and main pushed: 1e720fc4feb8ea7e858a3373fa1f7bbd1bd5f2e1.'
   risk: Docker/WSL и нативные модули DSH
   write_scope:
   - ci/
@@ -307,7 +308,19 @@ packages:
   - scripts/
   critical: false
   blocked_reason: null
-  history: []
+  history:
+  - from: backlog
+    to: ready
+    at: '2026-12-24'
+    by: orchestrator
+    reason: M0-01 done; GitHub remote provided
+    ref: 1e720fc4feb8ea7e858a3373fa1f7bbd1bd5f2e1
+  - from: ready
+    to: in_progress
+    at: '2026-12-24'
+    by: orchestrator
+    reason: started M0-02
+    ref: M0 plan
   human_gate: false
   review:
     required: true
@@ -317,6 +330,14 @@ packages:
     head_sha: null
     approved_sha: null
     ci_run: null
+  inputs:
+  - docs/WORKBOARD.yaml M0-02
+  - docs/DEVELOPMENT_SYSTEM.md
+  - docs/DECISIONS.md DEC-0002
+  - .env.example
+  - Node 24.24.0 LTS
+  - Docker/WSL PostgreSQL + Valkey smoke
+  - GitHub remote https://github.com/lapeter4321-cloud/mlmvpn.git
 - id: M0-03
   milestone: M0
   title: Core runtime spike
