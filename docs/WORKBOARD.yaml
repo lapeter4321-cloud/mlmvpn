@@ -271,7 +271,7 @@ packages:
   milestone: M0
   title: Environment, CI and secrets baseline
   type: foundation
-  status: in_progress
+  status: in_review
   depends_on:
   - M0-01
   owner: orchestrator
@@ -301,7 +301,16 @@ packages:
   - docker compose smoke
   - secret scan
   evidence:
-  - 'Remote origin added and main pushed: 1e720fc4feb8ea7e858a3373fa1f7bbd1bd5f2e1.'
+  - 'GitHub Actions run 51656073527 on f29d077dd1acfa66c0c563a8f72d5d786b9eab34: success (install, verify, migration:check
+    placeholder, audit, gitleaks).'
+  - 'Local verify: pnpm 12.30.1 + Node 24.24.0; typecheck, lint, build and 2 tests pass.'
+  - 'pnpm audit --audit-level=high: no known vulnerabilities after DEC-0007 upgrade; earlier run found critical in pnpm 12.5.1.'
+  - Node 24.24.0 portable at C:\dev\node-v24.24.0-win-x64; user PATH updated; CI uses 24.24.0.
+  - 'Docker/WSL smoke: postgres:18.7 healthy on 127.0.0.1:5433; valkey:9.2 healthy on 127.0.0.1:6380; mlmvpn containers stopped
+    after smoke.'
+  - Gitleaks first run found 3 synthetic examples (CYV docs idempotency UUIDs and env test); allowlisted in .gitleaks.toml;
+    rerun green.
+  - M0-02 migration check is an explicitly documented placeholder until M0-03.
   risk: Docker/WSL и нативные модули DSH
   write_scope:
   - .github/workflows/
@@ -336,15 +345,21 @@ packages:
     by: orchestrator
     reason: started M0-02
     ref: M0 plan
+  - from: in_progress
+    to: in_review
+    at: '2026-12-24'
+    by: orchestrator
+    reason: M0-02 implementation and CI verified; awaiting independent review
+    ref: f29d077dd1acfa66c0c563a8f72d5d786b9eab34
   human_gate: false
   review:
     required: true
     reviewer: null
     verdict: null
-    base_sha: null
-    head_sha: null
+    base_sha: 2a649730e037ec18ef8fb6cb2b92cff3f7cea21b
+    head_sha: f29d077dd1acfa66c0c563a8f72d5d786b9eab34
     approved_sha: null
-    ci_run: null
+    ci_run: GitHub Actions run 51656073527 (success) on f29d077dd1acfa66c0c563a8f72d5d786b9eab34
   inputs:
   - docs/WORKBOARD.yaml M0-02
   - docs/DEVELOPMENT_SYSTEM.md
