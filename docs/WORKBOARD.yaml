@@ -166,7 +166,7 @@ packages:
   milestone: M0
   title: Repository and documentation foundation
   type: foundation
-  status: in_progress
+  status: in_review
   depends_on:
   - M0-00
   owner: orchestrator
@@ -192,7 +192,13 @@ packages:
   tests:
   - docs link/consistency check
   - git status/clean tree
-  evidence: []
+  evidence:
+  - 'Initial commit on main: 73341d5a9dea3b65fa474645158cd03c81aec851 (repository bootstrap; no prior base).'
+  - 'Follow-up commit: 5814a838914e364d752630972b738889e019b947 (INDEX external references).'
+  - 'Review-fix commit: 176bca1e6971e283d0ad9cc861a39ac30296aa00 (skills YAML, AGENTS pointers, stale statuses).'
+  - base_sha is the Git empty tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904 because the repository has no prior commit.
+  - 'Baseline moved to docs/ARCHITECTURE_BASELINE.md; source/dest SHA-256: 3DF67BCDB4004681498DC1D2BCB21BE5BC2A6DBB73368F05A37246F79B8E6149.'
+  - AGENTS.md, .gitignore, .env.example and 3 project skills created; INDEX updated.
   risk: потеря или расхождение baseline при переносе
   write_scope:
   - docs/
@@ -215,13 +221,19 @@ packages:
     by: orchestrator
     reason: started M0-01
     ref: M0 plan
+  - from: in_progress
+    to: in_review
+    at: '2026-12-24'
+    by: orchestrator
+    reason: M0-01 implementation complete; awaiting independent review
+    ref: 176bca1e6971e283d0ad9cc861a39ac30296aa00
   human_gate: false
   review:
     required: true
     reviewer: null
     verdict: null
-    base_sha: null
-    head_sha: null
+    base_sha: 4b825dc642cb6eb9a060e54bf8d69288fbee4904
+    head_sha: 176bca1e6971e283d0ad9cc861a39ac30296aa00
     approved_sha: null
     ci_run: null
 - id: M0-02
