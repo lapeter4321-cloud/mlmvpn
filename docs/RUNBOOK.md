@@ -34,7 +34,7 @@ pnpm services:down   # остановить контейнеры
 - GitHub Actions workflow: `.github/workflows/ci.yml`; remote `origin` — `https://github.com/lapeter4321-cloud/mlmvpn.git`.
 - На push в `main` и PR: Node 24.24.0, pnpm 12.30.1, `pnpm install --frozen-lockfile`, `pnpm verify`, `pnpm migration:check`, `pnpm audit --audit-level=high`, gitleaks.
 - Сейчас это **hello/skeleton CI**: настоящие typecheck/lint/test/build приложения и Drizzle-миграции включаются в M0-03; шаг migration пока является заглушкой и не является реальной проверкой миграций.
-- CI должен быть зелёным до перевода пакета в review. Ветка `main` — источник истины; branch protection API на приватном репозитории вернул 403, поэтому защита пока не включена и прямые push возможны. Решение владельца (тариф GitHub/публичность/процедурный контроль) нужно до M0-03.
+- CI должен быть зелёным до перевода пакета в review. Ветка `main` защищена: обязательный PR, обязательный status check `verify`, force push и deletion запрещены, правила применяются и к администраторам. Репозиторий публичный по DEC-0009; прямые push в `main` запрещены.
 - Текущий статус CI и последние run/commit фиксируются в `WORKBOARD.yaml` (evidence); RUNBOOK не дублирует меняющиеся run ID. Проверено, что workflow запускается на push и PR; PR-путь проверялся отдельным тестовым PR (закрыт). Workflow: `actions/checkout@v5` с `fetch-depth: 0`, `pnpm/action-setup@v5`, `actions/setup-node@v6`, `gitleaks/gitleaks-action@v3`; permissions `contents: read`, `pull-requests: read`. Gitleaks использует `.gitleaks.toml` с точечным allowlist для известных синтетических примеров в CYV reference и env-тесте.
 
 ## 4. Секреты
@@ -54,6 +54,5 @@ pnpm services:down   # остановить контейнеры
 
 ## 6. Открытые пункты M0-02
 
-- Branch protection для `main`: API вернул 403; нужно решение владельца (тариф/публичность/процедурный контроль).
 - Перенести реальные typecheck/lint/test/build и migration check в M0-03.
 - Обновить глобальный Node или закрепить portable-путь для всех будущих сессий DSH.

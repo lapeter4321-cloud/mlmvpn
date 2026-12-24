@@ -190,7 +190,7 @@ flowchart LR
 
 ## 9. Ветки, CI и гейты
 
-- `main` должен быть защищён: после включения protection прямой push запрещён; изменения — через ветку `wp/<id>` и merge оркестратором. До решения владельца по M0-02 действует известное исключение: branch protection API на приватном GitHub вернул 403; прямые push оркестратора разрешены только как временная мера и должны быть прекращены до M0-03.
+- `main` защищён (branch protection): прямой push запрещён, изменения — через ветку `wp/<id>` и PR с зелёным CI; правила применяются и к администраторам.
 - Ветка пакета создаётся от актуального `main`; если `main` ушёл вперёд — rebase/merge до ревью.
 - PR/merge request — опционально, но если используется remote, он является удобным носителем diff/CI; board остаётся источником состояния.
 - CI: typecheck, lint, unit tests, integration tests, migration dry-run, `@nestjs/outbox` migration status, security/dependency scan, secret scan, build. Красный CI — нет merge.
