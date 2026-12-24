@@ -1,0 +1,12 @@
+title = "mlmvpn gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Known synthetic examples in provider reference docs and env unit tests"
+regexes = [
+  "485c6b65-f5f2-4945-b889-9a814b946710",
+  "d36dd278-7e29-4804-a2da-76831a9d03db",
+  "0123456789abcdef0123456789abcdef",
+]

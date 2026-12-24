@@ -312,6 +312,7 @@ packages:
   - eslint.config.js
   - .node-version
   - .env.example
+  - .gitleaks.toml
   - scripts/
   - src/config/
   - test/
