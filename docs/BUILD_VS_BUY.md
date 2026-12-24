@@ -23,11 +23,11 @@
 
 | Область | Решение | Компонент | Статус |
 |---|---|---|---|
-| Runtime/язык | брать | Node.js 24.24 LTS, TypeScript 6.0.3, pnpm 12.5.1 | proposed (DEC-0002) |
-| Framework | брать | NestJS 12.7.x, ESM | proposed (DEC-0002) |
-| БД | брать | PostgreSQL 18.7 | proposed (DEC-0002) |
-| ORM | брать | Drizzle ORM 0.45.4 + Drizzle Kit 0.31.11 | proposed (DEC-0002) |
-| Очередь | брать | BullMQ 6.9.1 + Valkey 9.2.x (Redis backend) | proposed (DEC-0002); не PG backend |
+| Runtime/язык | брать | Node.js 24.24 LTS, TypeScript 6.0.3, pnpm 12.5.1 | accepted (DEC-0002) |
+| Framework | брать | NestJS 12.7.x, ESM | accepted (DEC-0002) |
+| БД | брать | PostgreSQL 18.7 | accepted (DEC-0002) |
+| ORM | брать | Drizzle ORM 0.45.4 + Drizzle Kit 0.31.11 | accepted (DEC-0002) |
+| Очередь | брать | BullMQ 6.9.1 + Valkey 9.2.x (Redis backend) | accepted (DEC-0002); не PG backend |
 | Auth | брать | `@nestjs/authentication` 1.1.0 + `@nestjs/authorization` 1.0.0 | кандидат, spike |
 | Outbox/inbox | брать | `@nestjs/outbox` 1.0.1 | кандидат, spike |
 | Email | брать | `@nestjs/mail` 1.0.1 + ResendTransport | кандидат, spike |

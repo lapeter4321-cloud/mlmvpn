@@ -72,10 +72,9 @@ Skills — навигация и процедуры, а не источник б
 
 ## 5. Что будет добавлено по мере работы
 
-- `AGENTS.md`, `.dsh/skills` — M0-01.
 - `STATUS.md` и board-validator — M0-08.
 - `RUNBOOK.md` — до M6.
-- ADR-записи в `DECISIONS.md` — по мере решений.
+- Новые записи в `DECISIONS.md` — по мере решений.
 
 ## 6. Владение
 
