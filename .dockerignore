@@ -1,0 +1,15 @@
+# Keep the build context limited to what the Dockerfile copies.
+.git
+.github
+.dsh
+node_modules
+dist
+coverage
+test
+docs
+tmp
+logs
+.env
+.env.*
+*.log
+*.tsbuildinfo
