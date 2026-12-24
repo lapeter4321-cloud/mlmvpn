@@ -402,7 +402,7 @@ packages:
   milestone: M0
   title: Core runtime spike
   type: spike
-  status: backlog
+  status: in_progress
   depends_on:
   - M0-02
   owner: orchestrator
@@ -421,6 +421,7 @@ packages:
   - build/start/test on Node 24.24; CI green on real Nest app.
   - OpenAPI generates; Zod DTO validates; Drizzle migration/test DB work.
   - Docker Compose services start/stop cleanly; Drizzle integration choice (@nestjs/drizzle vs thin provider) recorded.
+  - Spike report is recorded in board evidence/handoff, not a separate normative document.
   tests:
   - unit/integration smoke
   - docker compose stop
@@ -432,11 +433,32 @@ packages:
   - drizzle/
   - package.json
   - pnpm-lock.yaml
-  - ci/
+  - tsconfig.json
+  - eslint.config.js
+  - nest-cli.json
+  - jest.config.*
+  - .github/workflows/
+  - docker-compose.yml
+  - Dockerfile
   - docker/
+  - scripts/
+  - .env.example
+  - .gitleaks.toml
   critical: true
   blocked_reason: null
-  history: []
+  history:
+  - from: backlog
+    to: ready
+    at: '2026-12-24'
+    by: orchestrator
+    reason: M0-02 done; branch protection and public repo decision resolved
+    ref: DEC-0009
+  - from: ready
+    to: in_progress
+    at: '2026-12-24'
+    by: orchestrator
+    reason: started M0-03 core runtime spike
+    ref: M0 plan
   human_gate: false
   review:
     required: true
@@ -446,6 +468,14 @@ packages:
     head_sha: null
     approved_sha: null
     ci_run: null
+  inputs:
+  - docs/WORKBOARD.yaml M0-03
+  - docs/ARCHITECTURE_BASELINE.md (runtime, DB/API sections)
+  - docs/DECISIONS.md DEC-0002, DEC-0003, DEC-0007, DEC-0008, DEC-0009
+  - docs/BUILD_VS_BUY.md
+  - docs/DEVELOPMENT_SYSTEM.md
+  - 'M0-02 environment: Node 24.24.0, pnpm 12.30.1, CI'
+  - GitHub public repo with protected main
 - id: M0-04
   milestone: M0
   title: 'Auth spike: official Nest auth/authorization'
