@@ -166,7 +166,7 @@ packages:
   milestone: M0
   title: Repository and documentation foundation
   type: foundation
-  status: in_review
+  status: done
   depends_on:
   - M0-00
   owner: orchestrator
@@ -209,6 +209,7 @@ packages:
   - 'Baseline moved to docs/ARCHITECTURE_BASELINE.md; source/dest SHA-256: 3DF67BCDB4004681498DC1D2BCB21BE5BC2A6DBB73368F05A37246F79B8E6149.'
   - AGENTS.md, .gitignore, .env.example and 3 project skills created; INDEX updated.
   - API CYV files were pre-existing reference inputs; committed unchanged and indexed in INDEX §2.2.
+  - 'Independent review: APPROVE by m0-01-reviewer-3 (0 blocker/major/minor), target 98ffa40265b71972bd91e3b146aa69b542852a95.'
   risk: потеря или расхождение baseline при переносе
   write_scope:
   - docs/
@@ -239,15 +240,33 @@ packages:
     by: orchestrator
     reason: M0-01 implementation complete; awaiting independent review
     ref: 98ffa40265b71972bd91e3b146aa69b542852a95
+  - from: in_review
+    to: approved
+    at: '2026-12-24'
+    by: m0-01-reviewer-3
+    reason: APPROVE; 0 blocker/major/minor
+    ref: 98ffa40265b71972bd91e3b146aa69b542852a95
+  - from: approved
+    to: merged
+    at: '2026-12-24'
+    by: orchestrator
+    reason: Package commits are on main (repository bootstrap); review target approved
+    ref: 98ffa40265b71972bd91e3b146aa69b542852a95
+  - from: merged
+    to: done
+    at: '2026-12-24'
+    by: orchestrator
+    reason: Review evidence recorded; M0-01 closed
+    ref: a669cc21e627033cd783995655d818bb895a8ba8
   human_gate: false
   review:
     required: true
-    reviewer: null
-    verdict: null
+    reviewer: m0-01-reviewer-3
+    verdict: APPROVE
     base_sha: 4b825dc642cb6eb9a060e54bf8d69288fbee4904
     head_sha: 98ffa40265b71972bd91e3b146aa69b542852a95
-    approved_sha: null
-    ci_run: null
+    approved_sha: 98ffa40265b71972bd91e3b146aa69b542852a95
+    ci_run: manual review + docs/secret checks; automated CI starts in M0-02
 - id: M0-02
   milestone: M0
   title: Environment, CI and secrets baseline
