@@ -433,6 +433,7 @@ packages:
   - drizzle/
   - package.json
   - pnpm-lock.yaml
+  - pnpm-workspace.yaml
   - tsconfig.json
   - eslint.config.js
   - nest-cli.json
