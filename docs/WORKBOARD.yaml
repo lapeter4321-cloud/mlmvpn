@@ -301,7 +301,7 @@ packages:
   - docker compose smoke
   - secret scan
   evidence:
-  - 'GitHub Actions push run 51658715987 on 710adc5c6dc0918c6f75b3c45679fb60afefff50: success (install, verify, 4 tests, migration
+  - 'GitHub Actions push run 51659363041 on 09ff48840bc1cd5d522c14054aaa6efbcc871686: success (install, verify, 4 tests, migration
     placeholder, audit, gitleaks).'
   - 'PR workflow path verified by test PR #1 on bd24439 (branch test/pr-ci-gitleaks from a44f204), run 51657854418 success;
     PR closed and branch deleted. This validates the pull_request path, not the head content.'
@@ -315,7 +315,8 @@ packages:
     rerun green.
   - 'Review rounds: first CHANGES_REQUESTED (gitleaks shallow clone, stale RUNBOOK, GHSA wording, test/build coupling); second
     CHANGES_REQUESTED (PR permissions, RUNBOOK run ID); third CHANGES_REQUESTED (PR-run attribution, current RUNBOOK evidence,
-    scope docs path); all fixed.'
+    scope docs path); fourth CHANGES_REQUESTED (RUNBOOK duplicated an outdated push run). RUNBOOK no longer duplicates volatile
+    run IDs; evidence lives in board.'
   - M0-02 migration check is an explicitly documented placeholder until M0-03.
   - Branch protection API returned 403 on the private repository; owner decision on plan/publicity/policy-only control is
     documented in RUNBOOK and required before M0-03.
@@ -359,16 +360,16 @@ packages:
     at: '2026-12-24'
     by: orchestrator
     reason: M0-02 implementation and CI verified; awaiting independent review
-    ref: 710adc5c6dc0918c6f75b3c45679fb60afefff50
+    ref: 09ff48840bc1cd5d522c14054aaa6efbcc871686
   human_gate: false
   review:
     required: true
     reviewer: null
     verdict: null
     base_sha: 2a649730e037ec18ef8fb6cb2b92cff3f7cea21b
-    head_sha: 710adc5c6dc0918c6f75b3c45679fb60afefff50
+    head_sha: 09ff48840bc1cd5d522c14054aaa6efbcc871686
     approved_sha: null
-    ci_run: 'push run 51658715987 success on 710adc5c6dc0918c6f75b3c45679fb60afefff50; PR path run 51657854418 success on
+    ci_run: 'push run 51659363041 success on 09ff48840bc1cd5d522c14054aaa6efbcc871686; PR path run 51657854418 success on
       bd24439 (test PR #1, closed)'
   inputs:
   - docs/WORKBOARD.yaml M0-02
