@@ -402,7 +402,7 @@ packages:
   milestone: M0
   title: Core runtime spike
   type: spike
-  status: in_review
+  status: done
   depends_on:
   - M0-02
   owner: orchestrator
@@ -439,6 +439,8 @@ packages:
   - 'Stage B review: CHANGES_REQUESTED only for durable rationale; DEC-0010 plus inline rationale and board evidence resolve
     it; pool error logging and timeout added.'
   - 'CI run 51669831577 on fb3ad5a: verify, integration, compose all success; PR #5 draft.'
+  - 'Final independent review APPROVE by m0-03-review-final (0 findings) on PR #5 head 31c7cfd; code head fb3ad5a. PR #5 merged
+    as 8900f8e; branch protection now requires verify, integration and compose.'
   risk: ESM/Jest/Nest 12; несовместимость пакетов
   write_scope:
   - src/
@@ -480,15 +482,33 @@ packages:
     by: orchestrator
     reason: M0-03 Stage C complete; all CI jobs green; awaiting final independent review
     ref: fb3ad5a92ae54c5190454de71ffc5036140555b4
+  - from: in_review
+    to: approved
+    at: '2026-12-25'
+    by: m0-03-review-final
+    reason: APPROVE; 0 findings
+    ref: 31c7cfdf1e20b19e3ea7bf55bd825b869cb10c31
+  - from: approved
+    to: merged
+    at: '2026-12-25'
+    by: orchestrator
+    reason: 'PR #5 merged; main protected and CI required checks green'
+    ref: 8900f8e81d647b43fea03d7d26f6b01c00c837c1
+  - from: merged
+    to: done
+    at: '2026-12-25'
+    by: orchestrator
+    reason: Final review evidence recorded; M0-03 closed
+    ref: 8900f8e81d647b43fea03d7d26f6b01c00c837c1
   human_gate: false
   review:
     required: true
-    reviewer: null
-    verdict: null
-    base_sha: 606020b4f123223de49aa7d640a703d2b73e4d76
-    head_sha: fb3ad5a92ae54c5190454de71ffc5036140555b4
-    approved_sha: null
-    ci_run: 'GitHub Actions run 51669831577 (success): verify, integration, compose'
+    reviewer: m0-03-review-final
+    verdict: APPROVE
+    base_sha: ffd1c4b721044357fc08568a148b46f9aec26b36
+    head_sha: 31c7cfdf1e20b19e3ea7bf55bd825b869cb10c31
+    approved_sha: 31c7cfdf1e20b19e3ea7bf55bd825b869cb10c31
+    ci_run: GitHub Actions run 51670270693 (verify/integration/compose success) on 31c7cfd
   inputs:
   - docs/WORKBOARD.yaml M0-03
   - docs/ARCHITECTURE_BASELINE.md (runtime, DB/API sections)
