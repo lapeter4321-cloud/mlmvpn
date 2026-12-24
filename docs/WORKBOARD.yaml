@@ -1,0 +1,602 @@
+schema: 1
+project: mlmvpn
+state: active
+updated_at: '2026-12-24'
+current_milestone: M0
+rules:
+- docs/INDEX.md
+- docs/DEVELOPMENT_SYSTEM.md
+- docs/BUILD_VS_BUY.md
+- docs/DECISIONS.md
+milestones:
+- id: M0
+  title: Foundation and decisions
+  status: active
+  human_gate: true
+  goal: Подготовить репозиторий, документацию, окружение, решения и доказательства стека до продуктового кода.
+  exit_criteria:
+  - M0-00 утверждён владельцем; DEC-0001..DEC-0005 имеют явный статус, DEC-0006 accepted.
+  - Репозиторий инициализирован; baseline канонизирован; INDEX/AGENTS/DEVELOPMENT_SYSTEM/BUILD_VS_BUY/WORKBOARD согласованы;
+    дублирующих правил нет.
+  - 'CI зелёный на реальном каркасе (M0-03): typecheck, lint, unit/integration tests, build, migration checks, security/dependency
+    scan.'
+  - Node 24.24 LTS; локальный smoke PostgreSQL/Valkey/Docker; окружения и секреты разделены.
+  - M0-03/M0-04/M0-05 spike пройдены; решения по auth/outbox/mail/queue записаны.
+  - M0-06 контрактный инвентарь закрыт; тестовые доступы CYV/Lava/Telegram/email подтверждены.
+  - M0-07 P0/NFR-решения владельца записаны в DECISIONS.
+  - M0-08 board-валидатор и генерация STATUS работают; CI проверяет board.
+  - M0-10 staging/секреты/deploy-каркас готовы; production не затронут.
+  - M0-04/M0-05 не оставили незакрытых критических unknown.
+- id: M1
+  title: Accounts and authentication
+  status: planned
+  human_gate: true
+  goal: Единый аккаунт, вход по email магической ссылкой/кодом, Telegram OIDC, привязка способов входа, состояния аккаунта
+    и сессии.
+  exit_criteria:
+  - User/identity модель, account states, verified_login_email/billing_email реализованы; тесты разделения полей и уникальности
+    verified_login_email.
+  - Email magic link/code и Telegram OIDC работают через официальный Nest auth (или проверенный fallback, прошедший тот же
+    набор сценариев).
+  - Привязка способов входа только после явного подтверждения; автослияние запрещено.
+  - Неиспользуемые auth-возможности (password/2FA/passkey/API keys/refresh tokens) отключены или явно обоснованы.
+  - Сессии/CSRF/rate limit/хранение в PostgreSQL проверены интеграционными тестами; staging smoke.
+  - Критические auth-пакеты прошли единый независимый review и приёмку владельца.
+- id: M2
+  title: Referral and qualification
+  status: planned
+  human_gate: true
+  goal: Динамический реферальный лес, история связей, перепривязка без циклов, рекурсивная квалификация и пересчёт.
+  exit_criteria:
+  - referral_links/edges/history, parent uniqueness, self/cycle checks, reparent и история.
+  - Qualification Engine, пересчёт вверх, причины и история; блокированные узлы обрывают передачу.
+  - Конкурентные тесты, property-based тесты леса, отсутствие циклов.
+  - Staging smoke и приёмка владельца.
+- id: M3
+  title: Billing and Lava
+  status: planned
+  human_gate: true
+  goal: Платежи Lava, Payment Ledger, оплаченные периоды, подписки, возвраты/chargeback и reconciliation.
+  exit_criteria:
+  - payment intents, invoice adapter, webhook inbox/quarantine, ledger, periods/subscriptions/renewals.
+  - Refund/chargeback и идемпотентность по contractId; неизвестный результат не повторяется слепо.
+  - 'Lava test-mode E2E: invoice, webhook, recurring, ручное продление, failed renewal, reconciliation.'
+  - Staging smoke и приёмка владельца.
+- id: M4
+  title: CYV and entitlement
+  status: planned
+  human_gate: true
+  goal: CYV как технический провайдер, команды, trial, entitlement/access controller, reconciliation и incidents.
+  exit_criteria:
+  - CYV adapter, vpn_commands, create/grant/rotate/delete, unknown/reconcile.
+  - Trial 120h от подтверждённой активации; точный способ отключения/прекращения доступа подтверждён.
+  - 'Entitlement Engine и Access Controller: trial/paid/referral + приоритет состояния аккаунта.'
+  - CYV test-mode E2E и reconciliation; staging smoke; приёмка владельца.
+- id: M5
+  title: Telegram and support
+  status: planned
+  human_gate: true
+  goal: 'Telegram как полноценный канал: вход/привязка, оплата, ссылка, статус, поддержка и уведомления.'
+  exit_criteria:
+  - grammy adapter, webhook, deep links, Telegram OIDC linking, общие use cases.
+  - Support tickets/messages, операторская группа, allowlist, доставка ответов.
+  - Уведомления через outbox/mail/Telegram; идемпотентность updates.
+  - Staging E2E и приёмка владельца.
+- id: M6
+  title: Production readiness
+  status: planned
+  human_gate: true
+  goal: Доказать, что систему можно безопасно и воспроизводимо эксплуатировать.
+  exit_criteria:
+  - Security review, threat model, external audit/pen-test plan; dependency/secret scans; least privilege; production secrets
+    вне dev-машины.
+  - Backup/PITR и проверенный restore; SLO/алерты/инциденты; RPO/RTO подтверждены.
+  - 'Нагрузочный smoke на профиле 10k пользователей/связей: p95/p99, очередь/лаг, БД в согласованных пределах.'
+  - 'Staging readiness: deploy/rollback, runbooks, operator CLI для quarantine/unknown/incidents, retention/152-ФЗ.'
+  - Production deploy НЕ входит в M6; есть доказательства готовности и приёмка владельца.
+- id: M7
+  title: Frontend integration
+  status: planned
+  human_gate: true
+  goal: Lovable/TanStack frontend на реальном API без дублирования бизнес-логики.
+  exit_criteria:
+  - OpenAPI-клиент/типы, auth/cookie, экраны кабинета/реферального дерева/оплаты/поддержки.
+  - Frontend CI/security/E2E; секреты не попадают во frontend; код Lovable проходит review.
+  - Интеграционный E2E с реальным backend; приёмка владельца.
+- id: M8
+  title: Launch
+  status: planned
+  human_gate: true
+  goal: Production-запуск и готовность к инцидентам.
+  exit_criteria:
+  - Production deploy, smoke, monitoring, rollback, incident runbook.
+  - 'Финальный интегрированный гейт: E2E, нагрузка, restore, security review всего контура.'
+  - Первые реальные пользователи/платежи под наблюдением; финальная приёмка владельца.
+packages:
+- id: M0-00
+  milestone: M0
+  title: Owner approval of system, decisions and M0 plan
+  type: decision
+  status: done
+  depends_on: []
+  owner: owner
+  decider: owner
+  goal: Явно утвердить INDEX/DEVELOPMENT_SYSTEM/BUILD_VS_BUY/DECISIONS и M0 package plan; без этого M0-01 не ready.
+  scope_in:
+  - INDEX/процесс/решения
+  - M0 package plan
+  - DEC-0001..DEC-0005 (DEC-0006 уже accepted)
+  scope_out:
+  - реализация
+  write_scope:
+  - docs/DECISIONS.md
+  - docs/WORKBOARD.yaml
+  deliverables:
+  - принятые статусы DEC
+  - утверждённый M0 plan
+  acceptance:
+  - DEC-0001..DEC-0005 получили accepted или rejected с причиной
+  - DEC-0006 уже accepted (single-review)
+  - M0 package plan принят
+  - владелец подтвердил старт M0-01
+  tests:
+  - проверка DECISIONS/INDEX
+  evidence:
+  - Владелец принял DEC-0001..DEC-0006 и M0 plan в чате 2026-12-24.
+  risk: без утверждения M0 не стартует
+  human_gate: true
+  critical: false
+  blocked_reason: null
+  history:
+  - from: backlog
+    to: done
+    at: '2026-12-24'
+    by: owner
+    reason: Приняты DEC-0001..DEC-0006 и M0 plan
+    ref: chat
+  review:
+    required: false
+    reviewer: null
+    verdict: null
+    base_sha: null
+    head_sha: null
+    approved_sha: null
+    ci_run: null
+- id: M0-01
+  milestone: M0
+  title: Repository and documentation foundation
+  type: foundation
+  status: in_progress
+  depends_on:
+  - M0-00
+  owner: orchestrator
+  goal: Создать репозиторий и каноническую структуру документов до начала кода.
+  scope_in:
+  - git init, .gitignore, .env.example
+  - перенос baseline в docs/ARCHITECTURE_BASELINE.md
+  - AGENTS.md и 3 стартовых .dsh/skills
+  - проверка отсутствия дублей правил
+  scope_out:
+  - продуктовый код
+  - бизнес-логика
+  deliverables:
+  - git-репозиторий
+  - AGENTS.md
+  - docs/ARCHITECTURE_BASELINE.md
+  - .dsh/skills/*
+  acceptance:
+  - INDEX ссылается на все канонические документы
+  - AGENTS.md только ссылается на INDEX/процесс, не дублирует правила
+  - 3 skills созданы и не копируют baseline
+  - в репозитории нет секретов
+  tests:
+  - docs link/consistency check
+  - git status/clean tree
+  evidence: []
+  risk: потеря или расхождение baseline при переносе
+  write_scope:
+  - docs/
+  - AGENTS.md
+  - .dsh/skills/
+  - .gitignore
+  - .env.example
+  critical: false
+  blocked_reason: null
+  history:
+  - from: backlog
+    to: ready
+    at: '2026-12-24'
+    by: orchestrator
+    reason: M0-00 approved
+    ref: M0-00
+  - from: ready
+    to: in_progress
+    at: '2026-12-24'
+    by: orchestrator
+    reason: started M0-01
+    ref: M0 plan
+  human_gate: false
+  review:
+    required: true
+    reviewer: null
+    verdict: null
+    base_sha: null
+    head_sha: null
+    approved_sha: null
+    ci_run: null
+- id: M0-02
+  milestone: M0
+  title: Environment, CI and secrets baseline
+  type: foundation
+  status: backlog
+  depends_on:
+  - M0-01
+  owner: orchestrator
+  goal: Подготовить воспроизводимое окружение и гейты, не зависящие от ручной дисциплины.
+  scope_in:
+  - Node 24.24 LTS; pnpm 12.5
+  - Docker/WSL smoke PostgreSQL/Valkey
+  - 'CI: typecheck, lint, tests, build, migration check, security/dependency scan'
+  - Zod env validation; secret strategy; backup plan
+  scope_out:
+  - production deploy
+  - бизнес-модули
+  deliverables:
+  - CI-конфигурация
+  - .env.example
+  - локальные команды подъёма/остановки сервисов
+  acceptance:
+  - CI pipeline exists and runs on empty/hello skeleton (real app CI green is M0-03).
+  - local smoke PostgreSQL/Valkey passes; secrets are not committed; env is validated.
+  - staging/production secret storage and backup plan are documented; no production deploy.
+  tests:
+  - pnpm verify on empty skeleton
+  - docker compose smoke
+  - secret scan
+  evidence: []
+  risk: Docker/WSL и нативные модули DSH
+  write_scope:
+  - ci/
+  - docker/
+  - package.json
+  - pnpm-lock.yaml
+  - .env.example
+  - scripts/
+  critical: false
+  blocked_reason: null
+  history: []
+  human_gate: false
+  review:
+    required: true
+    reviewer: null
+    verdict: null
+    base_sha: null
+    head_sha: null
+    approved_sha: null
+    ci_run: null
+- id: M0-03
+  milestone: M0
+  title: Core runtime spike
+  type: spike
+  status: backlog
+  depends_on:
+  - M0-02
+  owner: orchestrator
+  goal: Доказать базовый runtime-контур NestJS 12 + Drizzle + PostgreSQL + OpenAPI + тесты.
+  scope_in:
+  - NestJS 12 ESM, TS 6, Zod/Standard Schema, Swagger
+  - Drizzle + PostgreSQL 18.7, migrations, uuidv7
+  - Jest 30.5 (or accepted fallback), Testcontainers
+  - Docker Compose for API/worker/PostgreSQL/Valkey
+  scope_out:
+  - auth/outbox/mail (отдельные spike)
+  - платёжные/реферальные бизнес-правила
+  deliverables:
+  - минимальный каркас и отчёт spike
+  acceptance:
+  - build/start/test on Node 24.24; CI green on real Nest app.
+  - OpenAPI generates; Zod DTO validates; Drizzle migration/test DB work.
+  - Docker Compose services start/stop cleanly; Drizzle integration choice (@nestjs/drizzle vs thin provider) recorded.
+  tests:
+  - unit/integration smoke
+  - docker compose stop
+  evidence: []
+  risk: ESM/Jest/Nest 12; несовместимость пакетов
+  write_scope:
+  - src/
+  - test/
+  - drizzle/
+  - package.json
+  - pnpm-lock.yaml
+  - ci/
+  - docker/
+  critical: true
+  blocked_reason: null
+  history: []
+  human_gate: false
+  review:
+    required: true
+    reviewer: null
+    verdict: null
+    base_sha: null
+    head_sha: null
+    approved_sha: null
+    ci_run: null
+- id: M0-04
+  milestone: M0
+  title: 'Auth spike: official Nest auth/authorization'
+  type: spike
+  status: backlog
+  depends_on:
+  - M0-03
+  - M0-06
+  - M0-07
+  owner: orchestrator
+  goal: Проверить, что официальный Nest auth подходит нашей identity-модели.
+  scope_in:
+  - magic link + code, Telegram OIDC, session store Drizzle
+  - account linking, CSRF, trusted origins, @nestjs/authorization policy
+  - User с nullable email / Telegram-only
+  scope_out:
+  - продуктовые business rules
+  deliverables:
+  - spike-приложение, тесты, отчёт
+  acceptance:
+  - Telegram OIDC passes; numeric id stored separately from sub; Telegram-only user works without email.
+  - magic-link code works; session/CSRF/store/contract tests pass; authorization policy smoke.
+  - fallback (if adopted) passes the same scenario suite; decision adopt/fallback written in DECISIONS.
+  tests:
+  - integration/e2e auth
+  - store contract tests
+  - fallback parity suite
+  evidence: []
+  risk: новая версия пакета; Telegram OIDC claims; emailless User
+  write_scope:
+  - src/auth/
+  - src/users/
+  - test/auth/
+  - test/users/
+  - drizzle/
+  - package.json
+  - pnpm-lock.yaml
+  critical: true
+  blocked_reason: null
+  history: []
+  human_gate: false
+  review:
+    required: true
+    reviewer: null
+    verdict: null
+    base_sha: null
+    head_sha: null
+    approved_sha: null
+    ci_run: null
+- id: M0-05
+  milestone: M0
+  title: 'Reliability spike: outbox, mail, BullMQ'
+  type: spike
+  status: backlog
+  depends_on:
+  - M0-03
+  - M0-06
+  owner: orchestrator
+  goal: Проверить надёжную доставку событий и писем без самописного релея.
+  scope_in:
+  - '@nestjs/outbox + Drizzle/Postgres + OutboxTransport → BullMQ'
+  - '@nestjs/mail + ResendTransport + outbox'
+  - DLQ/lag/inbox prune; отказ Valkey и sweeper
+  scope_out:
+  - Lava/CYV-контракты
+  - бизнес-модули
+  deliverables:
+  - spike-приложение, тесты, отчёт
+  acceptance:
+  - Event commits in the same DB transaction and is published via @nestjs/outbox; BullMQ jobId = outbox message id.
+  - At-least-once publish; exactly one business effect via inbox/DB-idempotency; test relay crash after publish, duplicate
+    delivery, concurrent consumers, job replay after deletion.
+  - DLQ/lag observable; mail sends through outbox with ResendTransport; Valkey outage/sweeper verified.
+  - BullMQ consumers are idempotent, not only in-process inbox; decision adopt/fallback written.
+  tests:
+  - outbox/inbox contract tests
+  - integration failure/restart/duplicate/concurrency
+  - mail outbox test
+  evidence: []
+  risk: новый пакет; миграции; BullMQ/Valkey
+  write_scope:
+  - src/reliability/
+  - src/notifications/
+  - test/reliability/
+  - drizzle/
+  - package.json
+  - pnpm-lock.yaml
+  critical: true
+  blocked_reason: null
+  history: []
+  human_gate: false
+  review:
+    required: true
+    reviewer: null
+    verdict: null
+    base_sha: null
+    head_sha: null
+    approved_sha: null
+    ci_run: null
+- id: M0-06
+  milestone: M0
+  title: External contract inventory
+  type: research
+  status: backlog
+  depends_on:
+  - M0-02
+  owner: orchestrator
+  goal: Собрать полные актуальные контракты и тестовые доступы до production-адаптеров.
+  scope_in:
+  - 'CYV: публичная коллекция/Postman, scopes, limits, create/grant/rotate/delete/disable'
+  - 'Lava: OpenAPI 1.23.8, invoice/webhook/recurring/refund/chargeback, test offer'
+  - Telegram OIDC + bot, email provider + SPF/DKIM/DMARC/bootstrap/domain plan
+  scope_out:
+  - реализация adapters
+  deliverables:
+  - inventory документ в DECISIONS/BUILD_VS_BUY или отдельной принятой записи
+  - список подтверждённых endpoint/полей и unknowns
+  acceptance:
+  - все неизвестные из baseline §16.2–16.3 либо закрыты, либо явно приняты как блокеры
+  - тестовые ключи/доступы проверены
+  - ни один endpoint не считается production-контрактом без подтверждения
+  - email provider/domain SPF/DKIM/DMARC и тестовая отправка подтверждены
+  tests:
+  - manual test calls с сохранёнными результатами
+  evidence: []
+  risk: нет полного контракта; нет тестового доступа; trial disable не подтверждён
+  write_scope: []
+  critical: true
+  blocked_reason: null
+  history: []
+  human_gate: false
+  review:
+    required: true
+    reviewer: null
+    verdict: null
+    base_sha: null
+    head_sha: null
+    approved_sha: null
+    ci_run: null
+- id: M0-07
+  milestone: M0
+  title: P0 product and NFR decisions
+  type: decision
+  status: backlog
+  depends_on:
+  - M0-00
+  owner: owner
+  goal: Закрыть решения, без которых нельзя проектировать БД/auth.
+  scope_in:
+  - определение одного месяца оплаченного периода
+  - механизм block/deactivate/logically deleted
+  - хостинг/регион/152-ФЗ, retention raw webhook/финансовых данных/аудита
+  - домены frontend/API и cookie
+  - 'NFR: 10k зарегистрированных/одновременных, пиковый RPS, p95/p99, queue lag, RPO/RTO, SLO'
+  - какие auth-возможности отключаем (password/2FA/passkey/API keys/refresh tokens)
+  scope_out:
+  - техническая реализация
+  deliverables:
+  - принятые записи в DECISIONS (включая трактовки реализации, не меняющие согласованные правила)
+  - NFR/SLO/RPO/RTO и матрица auth-возможностей
+  acceptance:
+  - по каждому вопросу зафиксировано решение и последствия
+  - NFR/SLO/RPO/RTO подтверждены владельцем
+  - владелец явно подтвердил; отличия трактовок от baseline §16.1 оформлены как реализации, а не скрытая правка бизнес-правил
+  tests:
+  - проверка DECISIONS
+  evidence: []
+  risk: решения задерживают M1–M4
+  write_scope:
+  - docs/DECISIONS.md
+  critical: false
+  blocked_reason: null
+  history: []
+  human_gate: true
+  review:
+    required: false
+    reviewer: null
+    verdict: null
+    base_sha: null
+    head_sha: null
+    approved_sha: null
+    ci_run: null
+  decider: owner
+- id: M0-08
+  milestone: M0
+  title: Workboard automation and STATUS
+  type: foundation
+  status: backlog
+  depends_on:
+  - M0-01
+  owner: orchestrator
+  goal: Сделать board машинно-проверяемым и исключить ручной STATUS.
+  scope_in:
+  - валидатор WORKBOARD.yaml (зависимости/статусы/поля)
+  - генератор docs/STATUS.md
+  - CI-проверка board
+  scope_out:
+  - продуктовые модули
+  deliverables:
+  - tools/workboard/*
+  - docs/STATUS.md генерируется
+  - CI step
+  acceptance:
+  - board с невалидными переходами отклоняется
+  - переход в done без review verdict/reviewer/SHA/CI отклоняется
+  - STATUS генерируется и совпадает с board
+  - ручная правка STATUS не нужна
+  tests:
+  - unit tests валидатора
+  - CI check
+  evidence: []
+  risk: лишний инструмент; держать минимальным
+  write_scope:
+  - tools/workboard/
+  - ci/
+  - package.json
+  critical: false
+  blocked_reason: null
+  history: []
+  human_gate: false
+  review:
+    required: true
+    reviewer: null
+    verdict: null
+    base_sha: null
+    head_sha: null
+    approved_sha: null
+    ci_run: null
+- id: M0-10
+  milestone: M0
+  title: Staging, secrets and deployment skeleton
+  type: foundation
+  status: backlog
+  depends_on:
+  - M0-02
+  - M0-07
+  owner: orchestrator
+  goal: Создать staging-каркас с HTTPS/health, секретами вне репозитория и базовым deploy/rollback.
+  scope_in:
+  - staging environment
+  - secret store
+  - deploy/rollback skeleton
+  - health/HTTPS
+  scope_out:
+  - production deploy
+  - production data
+  - frontend
+  write_scope:
+  - docker/
+  - ci/
+  - scripts/
+  - .env.example
+  deliverables:
+  - staging URL/health
+  - secret store
+  - deploy/rollback runbook skeleton
+  acceptance:
+  - staging поднимается по HTTPS и отвечает health
+  - секреты лежат вне репозитория/логов; доступ выдан владельцем
+  - deploy и rollback проверены на пустом/hello приложении; production не затронут
+  tests:
+  - staging smoke
+  - deploy/rollback drill
+  - secret scan
+  evidence: []
+  risk: хостинг/юрисдикция не решены; секреты и доступы
+  human_gate: false
+  critical: true
+  blocked_reason: null
+  history: []
+  review:
+    required: true
+    reviewer: null
+    verdict: null
+    base_sha: null
+    head_sha: null
+    approved_sha: null
+    ci_run: null
