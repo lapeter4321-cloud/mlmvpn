@@ -1,6 +1,6 @@
 # mlmvpn — Documentation Index
 
-**Статус:** проект системы для утверждения владельцем.
+**Статус:** система утверждена владельцем 2026-12-24; M0 active; текущее состояние — в WORKBOARD.
 **Дата:** 2026-12-24.
 **Правило:** если документа нет в этом INDEX, он не является нормативным для разработки. Оркестратор — единственный, кто добавляет документы и меняет INDEX.
 
@@ -22,15 +22,15 @@
 |---|---|---|
 | [INDEX.md](<C:/mlmvpn/docs/INDEX.md>) | есть | эта карта |
 | [ARCHITECTURE_BASELINE.md](<C:/mlmvpn/docs/ARCHITECTURE_BASELINE.md>) | есть | каноническая копия baseline |
-| [DECISIONS.md](<C:/mlmvpn/docs/DECISIONS.md>) | есть (proposed) | журнал решений |
-| [BUILD_VS_BUY.md](<C:/mlmvpn/docs/BUILD_VS_BUY.md>) | есть (proposed) | карта компонентов |
-| [DEVELOPMENT_SYSTEM.md](<C:/mlmvpn/docs/DEVELOPMENT_SYSTEM.md>) | есть (proposed) | процесс разработки |
-| [WORKBOARD.yaml](<C:/mlmvpn/docs/WORKBOARD.yaml>) | есть (proposed) | состояние работ |
+| [DECISIONS.md](<C:/mlmvpn/docs/DECISIONS.md>) | есть (accepted) | журнал решений |
+| [BUILD_VS_BUY.md](<C:/mlmvpn/docs/BUILD_VS_BUY.md>) | есть (утверждено, DEC-0003) | карта компонентов |
+| [DEVELOPMENT_SYSTEM.md](<C:/mlmvpn/docs/DEVELOPMENT_SYSTEM.md>) | есть (утверждено 2026-12-24) | процесс разработки |
+| [WORKBOARD.yaml](<C:/mlmvpn/docs/WORKBOARD.yaml>) | есть (active) | состояние работ |
 | [STATUS.md](<C:/mlmvpn/docs/STATUS.md>) | будет создан в M0-08 | генерируемая сводка |
 | [RUNBOOK.md](<C:/mlmvpn/docs/RUNBOOK.md>) | будет создан до M6 | эксплуатация |
 | `AGENTS.md` | есть | краткая точка входа для DSH |
 | [BACKEND_AND_DSH_RESEARCH.md](<C:/mlmvpn/docs/BACKEND_AND_DSH_RESEARCH.md>) | есть | исследование, не нормативно |
-| [M0_APPROVAL_BRIEF.md](<C:/mlmvpn/docs/M0_APPROVAL_BRIEF.md>) | есть | краткая сводка для решения M0-00; не нормативна |
+| [M0_APPROVAL_BRIEF.md](<C:/mlmvpn/docs/M0_APPROVAL_BRIEF.md>) | есть | историческая сводка M0-00; не нормативна |
 
 ### 2.1. Проектные skills
 
