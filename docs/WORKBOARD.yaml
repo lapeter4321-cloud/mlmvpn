@@ -318,8 +318,8 @@ packages:
     scope docs path); fourth CHANGES_REQUESTED (RUNBOOK duplicated an outdated push run). RUNBOOK no longer duplicates volatile
     run IDs; evidence lives in board.'
   - M0-02 migration check is an explicitly documented placeholder until M0-03.
-  - Branch protection API returned 403 on the private repository; owner decision on plan/publicity/policy-only control is
-    documented in RUNBOOK and required before M0-03.
+  - 'Post-close owner decision (DEC-0009): repository made public; branch protection enabled for main (required PR, 0 approvals,
+    required status check verify, force push/delete disabled, enforce_admins true). Direct pushes blocked.'
   - 'Independent review: APPROVE by m0-02-reviewer-5 (0 blocker/major/minor), target 09ff48840bc1cd5d522c14054aaa6efbcc871686.'
   risk: Docker/WSL и нативные модули DSH
   write_scope:
