@@ -1,0 +1,25 @@
+import process from 'node:process';
+import { z } from 'zod';
+
+export const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().positive().max(65535).default(3000),
+  API_BASE_URL: z.url().optional(),
+  DATABASE_URL: z.url(),
+  VALKEY_URL: z.url(),
+  AUTH_SECRET: z.string().min(16),
+  CYV_API_BASE_URL: z.url().optional(),
+  CYV_API_KEY: z.string().optional(),
+  LAVA_API_KEY: z.string().optional(),
+  LAVA_WEBHOOK_AUTH: z.string().optional(),
+  TELEGRAM_BOT_TOKEN: z.string().optional(),
+  TELEGRAM_OIDC_CLIENT_ID: z.string().optional(),
+  TELEGRAM_OIDC_CLIENT_SECRET: z.string().optional(),
+  RESEND_API_KEY: z.string().optional(),
+});
+
+export type Env = z.infer<typeof envSchema>;
+
+export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
+  return envSchema.parse(source);
+}

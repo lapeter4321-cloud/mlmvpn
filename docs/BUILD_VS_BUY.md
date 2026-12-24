@@ -23,7 +23,7 @@
 
 | Область | Решение | Компонент | Статус |
 |---|---|---|---|
-| Runtime/язык | брать | Node.js 24.24 LTS, TypeScript 6.0.3, pnpm 12.5.1 | accepted (DEC-0002) |
+| Runtime/язык | брать | Node.js 24.24 LTS, TypeScript 6.0.3, pnpm 12.30.1 | accepted (DEC-0002; pnpm patched by DEC-0007) |
 | Framework | брать | NestJS 12.7.x, ESM | accepted (DEC-0002) |
 | БД | брать | PostgreSQL 18.7 | accepted (DEC-0002) |
 | ORM | брать | Drizzle ORM 0.45.4 + Drizzle Kit 0.31.11 | accepted (DEC-0002) |

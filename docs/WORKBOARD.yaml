@@ -277,9 +277,9 @@ packages:
   owner: orchestrator
   goal: Подготовить воспроизводимое окружение и гейты, не зависящие от ручной дисциплины.
   scope_in:
-  - Node 24.24 LTS; pnpm 12.5
+  - Node 24.24 LTS; pnpm 12.30.1 (security patch DEC-0007)
   - Docker/WSL smoke PostgreSQL/Valkey
-  - 'CI: typecheck, lint, tests, build, migration check, security/dependency scan'
+  - 'CI: typecheck, lint, tests, build, migration-check placeholder, security/dependency scan'
   - Zod env validation; secret strategy; backup plan
   scope_out:
   - production deploy
@@ -288,10 +288,14 @@ packages:
   - CI-конфигурация
   - .env.example
   - локальные команды подъёма/остановки сервисов
+  - docker-compose.yml (PostgreSQL 18.7 + Valkey 9.2)
+  - базовый TypeScript/ESLint/Zod env skeleton
+  - docs/RUNBOOK.md (секреты, backup, локальные команды)
   acceptance:
   - CI pipeline exists and runs on empty/hello skeleton (real app CI green is M0-03).
   - local smoke PostgreSQL/Valkey passes; secrets are not committed; env is validated.
   - staging/production secret storage and backup plan are documented; no production deploy.
+  - migration check is explicitly a labeled placeholder until M0-03; no production migrations exist.
   tests:
   - pnpm verify on empty skeleton
   - docker compose smoke
@@ -300,12 +304,22 @@ packages:
   - 'Remote origin added and main pushed: 1e720fc4feb8ea7e858a3373fa1f7bbd1bd5f2e1.'
   risk: Docker/WSL и нативные модули DSH
   write_scope:
-  - ci/
-  - docker/
+  - .github/workflows/
+  - docker-compose.yml
   - package.json
   - pnpm-lock.yaml
+  - tsconfig.json
+  - eslint.config.js
+  - .node-version
   - .env.example
   - scripts/
+  - src/config/
+  - test/
+  - docs/RUNBOOK.md
+  - docs/INDEX.md
+  - docs/BUILD_VS_BUY.md
+  - docs/DECISIONS.md
+  - docs/WORKBOARD.yaml
   critical: false
   blocked_reason: null
   history:
@@ -333,7 +347,7 @@ packages:
   inputs:
   - docs/WORKBOARD.yaml M0-02
   - docs/DEVELOPMENT_SYSTEM.md
-  - docs/DECISIONS.md DEC-0002
+  - docs/DECISIONS.md DEC-0002 and DEC-0007
   - .env.example
   - Node 24.24.0 LTS
   - Docker/WSL PostgreSQL + Valkey smoke

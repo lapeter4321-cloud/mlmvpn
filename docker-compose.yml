@@ -1,0 +1,35 @@
+name: mlmvpn
+
+services:
+  postgres:
+    image: postgres:18.7
+    environment:
+      POSTGRES_USER: mlmvpn
+      POSTGRES_PASSWORD: mlmvpn
+      POSTGRES_DB: mlmvpn
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mlmvpn -d mlmvpn"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  valkey:
+    image: valkey/valkey:9.2
+    command: ["valkey-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:6380:6379"
+    volumes:
+      - valkeydata:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+volumes:
+  pgdata:
+  valkeydata:
