@@ -425,7 +425,13 @@ packages:
   tests:
   - unit/integration smoke
   - docker compose stop
-  evidence: []
+  evidence:
+  - 'Stage A commit c796a92: NestJS 12.7.6 ESM, Zod/OpenAPI, Jest 30.5.2 ESM; review APPROVE by m0-03-review-a.'
+  - 'Stage B commit 51a86e8: Drizzle 0.45.4 + pg 8.23.1 thin provider, PostgreSQL 18.7 migration uuidv7(), Testcontainers
+    integration; CI run 51666568729 (PR #5) verify and integration success.'
+  - 'DEC-0010: thin pg.Pool provider chosen; @nestjs/drizzle 0.0.2 not adopted; Testcontainers 12.2.3 recorded.'
+  - Stage B review CHANGES_REQUESTED only for durable rationale; DEC-0010 and board evidence now record it; code comment update
+    and pool error handling remain for Stage C/final.
   risk: ESM/Jest/Nest 12; несовместимость пакетов
   write_scope:
   - src/
@@ -445,6 +451,7 @@ packages:
   - scripts/
   - .env.example
   - .gitleaks.toml
+  - .dockerignore
   critical: true
   blocked_reason: null
   history:
@@ -472,7 +479,7 @@ packages:
   inputs:
   - docs/WORKBOARD.yaml M0-03
   - docs/ARCHITECTURE_BASELINE.md (runtime, DB/API sections)
-  - docs/DECISIONS.md DEC-0002, DEC-0003, DEC-0007, DEC-0008, DEC-0009
+  - docs/DECISIONS.md DEC-0002, DEC-0003, DEC-0007, DEC-0008, DEC-0009, DEC-0010
   - docs/BUILD_VS_BUY.md
   - docs/DEVELOPMENT_SYSTEM.md
   - 'M0-02 environment: Node 24.24.0, pnpm 12.30.1, CI'

@@ -1,6 +1,6 @@
 # DECISIONS — журнал решений mlmvpn
 
-**Статус:** все DEC-0001..DEC-0009 приняты 2026-12-24.
+**Статус:** все DEC-0001..DEC-0010 приняты 2026-12-24.
 **Правило:** файл append-only. Принятое решение не переписывается; его можно заменить новым решением со ссылкой на старое. Владелец принимает бизнес-решения и milestone-гейты; оркестратор фиксирует технические решения в рамках утверждённой политики.
 
 Статусы: `proposed` — предложено, не действует; `accepted` — принято владельцем или оркестратором в рамках делегированной технической политики; `superseded` — заменено новым; `rejected` — отклонено.
@@ -102,3 +102,13 @@
 - **Последствия:** код и история публичны; секреты в репозитории отсутствуют (проверено, включая gitleaks). Прямые push в `main` запрещены; дальнейшие изменения — через ветку и PR с зелёным CI. M0-03 можно начинать.
 - **Ссылки:** `docs/RUNBOOK.md §3`, `docs/DEVELOPMENT_SYSTEM.md §9`, `docs/WORKBOARD.yaml M0-02`.
 - **Подтверждение:** выбор владельца в чате 2026-12-24; ветка/PR с этим изменением проходит через новую защиту.
+
+## DEC-0010 — Drizzle integration: thin pg.Pool provider и Testcontainers
+
+- **Статус:** accepted
+- **Дата:** 2026-12-24
+- **Контекст:** M0-03 spike проверил `@nestjs/drizzle` 0.0.2 (только 0.0.x; DI-обвязка `forRoot`/`@InjectDrizzle` и auto-close) против тонкого провайдера. `DEC-0003` заранее называет тонкий provider fallback. Для одного соединения с конфигом из env пакет не даёт достаточной ценности.
+- **Решение:** использовать тонкий `DatabaseService` на `pg.Pool` 8.23.1 + Drizzle ORM 0.45.4 (`drizzle-orm/node-postgres`), без `@nestjs/drizzle`; миграции — Drizzle Kit 0.31.11 в `drizzle/`; для интеграционных тестов — Testcontainers 12.2.3 + `@testcontainers/postgresql` с реальным `postgres:18.7` в CI. `runtime_probe.id` использует `uuidv7()` PostgreSQL 18.7.
+- **Последствия:** у нас есть явный lifecycle Pool и позже health/observability; нет дополнительного 0.0.x-слоя. `pnpm migration:check` — реальный `drizzle-kit check`; интеграционный CI job запускает тест с Testcontainers. Причина выбора фиксируется здесь, а не в handoff.
+- **Ссылки:** `src/db/database.service.ts`, `drizzle/`, `test/integration/postgres.test.mjs`, `.github/workflows/ci.yml`, `docs/BUILD_VS_BUY.md §3`, M0-03.
+- **Подтверждение:** техническое решение оркестратора по итогам Stage B; Stage B review прошёл техническую часть, rationale зафиксирован этим DEC.
