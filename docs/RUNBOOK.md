@@ -35,8 +35,8 @@ pnpm services:down   # остановить контейнеры
 
 - GitHub Actions workflow: `.github/workflows/ci.yml`; remote `origin` — `https://github.com/lapeter4321-cloud/mlmvpn.git`.
 - На push в `main` и PR: Node 24.24.0, pnpm 12.30.1, `pnpm install --frozen-lockfile`, `pnpm verify`, `pnpm migration:check`, `pnpm audit --audit-level=high`, gitleaks.
-- Сейчас CI включает `verify` (typecheck/lint/build/Jest/smoke, `migration:check` — реальный `drizzle-kit check`, audit, gitleaks), `integration` (Testcontainers PostgreSQL 18.7) и `compose` (build/up/health/migrate/worker SIGTERM/down). Branch protection пока требует только `verify`; после merge M0-03 нужно добавить `integration` и `compose` в required checks.
-- CI должен быть зелёным до перевода пакета в review. Ветка `main` защищена: обязательный PR, обязательный status check `verify`, force push и deletion запрещены, правила применяются и к администраторам. Репозиторий публичный по DEC-0009; прямые push в `main` запрещены.
+- Сейчас CI включает `verify` (typecheck/lint/build/Jest/smoke, `migration:check` — реальный `drizzle-kit check`, audit, gitleaks), `integration` (Testcontainers PostgreSQL 18.7) и `compose` (build/up/health/migrate/worker SIGTERM/down). Branch protection требует `verify`, `integration` и `compose`.
+- CI должен быть зелёным до перевода пакета в review. Ветка `main` защищена: обязательный PR, обязательные status checks `verify`, `integration`, `compose`; force push и deletion запрещены, правила применяются и к администраторам. Репозиторий публичный по DEC-0009; прямые push в `main` запрещены.
 - Текущий статус CI и последние run/commit фиксируются в `WORKBOARD.yaml` (evidence); RUNBOOK не дублирует меняющиеся run ID. Проверено, что workflow запускается на push и PR; PR-путь проверялся отдельным тестовым PR (закрыт). Workflow: `actions/checkout@v5` с `fetch-depth: 0`, `pnpm/action-setup@v5`, `actions/setup-node@v6`, `gitleaks/gitleaks-action@v3`; permissions `contents: read`, `pull-requests: read`. Gitleaks использует `.gitleaks.toml` с точечным allowlist для известных синтетических примеров в CYV reference и env-тесте.
 
 ## 4. Секреты
@@ -56,7 +56,6 @@ pnpm services:down   # остановить контейнеры
 
 ## 6. Открытые пункты M0-03
 
-- После merge M0-03 добавить `integration` и `compose` в required checks branch protection.
 - DB readiness/health-индикаторы и production-подобные проверки — в следующих пакетах; сейчас `/health` — liveness.
 - Заменить worker keep-alive на реальные BullMQ consumers в M0-05.
 - Обновить глобальный Node или закрепить portable-путь для всех будущих сессий DSH.
