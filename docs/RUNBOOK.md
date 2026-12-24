@@ -35,6 +35,7 @@ pnpm services:down   # остановить контейнеры
 - На push в `main` и PR: Node 24.24.0, pnpm 12.30.1, `pnpm install --frozen-lockfile`, `pnpm verify`, `pnpm migration:check`, `pnpm audit --audit-level=high`, gitleaks.
 - Сейчас это **hello/skeleton CI**: настоящие typecheck/lint/test/build приложения и Drizzle-миграции включаются в M0-03; шаг migration пока является заглушкой и не является реальной проверкой миграций.
 - CI должен быть зелёным до перевода пакета в review. Ветка `main` — источник истины; branch protection нужно включить в настройках GitHub (после этого прямые push в `main` запрещены).
+- Проверено 2026-12-24: GitHub Actions run `51655820913` на коммите `19e9e17` — success; шаги install, verify, migration:check, audit и gitleaks прошли. Gitleaks использует `.gitleaks.toml` с точечным allowlist для известных синтетических примеров в CYV reference и env-тесте.
 
 ## 4. Секреты
 
