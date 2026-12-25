@@ -11,7 +11,7 @@
 3. [BUILD_VS_BUY.md](<C:/mlmvpn/docs/BUILD_VS_BUY.md>) — что берём готовое, что пишем сами, в рамках принятых решений.
 4. [DEVELOPMENT_SYSTEM.md](<C:/mlmvpn/docs/DEVELOPMENT_SYSTEM.md>) — как работаем: роли, board, review, гейты.
 5. [WORKBOARD.yaml](<C:/mlmvpn/docs/WORKBOARD.yaml>) — единственный источник состояния работ.
-6. [STATUS.md](<C:/mlmvpn/docs/STATUS.md>) — сгенерированная сводка (появится в M0-08; руками не редактируется).
+6. [STATUS.md](<C:/mlmvpn/docs/STATUS.md>) — сгенерированная сводка (создана в M0-08; руками не редактируется).
 7. [RUNBOOK.md](<C:/mlmvpn/docs/RUNBOOK.md>) — эксплуатация, окружение, секреты и восстановление (создан в M0-02; дополняется).
 
 `docs/BACKEND_AND_DSH_RESEARCH.md` — исследовательский снимок; не нормативный, используется как справка.
@@ -26,7 +26,7 @@
 | [BUILD_VS_BUY.md](<C:/mlmvpn/docs/BUILD_VS_BUY.md>) | есть (утверждено, DEC-0003) | карта компонентов |
 | [DEVELOPMENT_SYSTEM.md](<C:/mlmvpn/docs/DEVELOPMENT_SYSTEM.md>) | есть (утверждено 2026-12-24) | процесс разработки |
 | [WORKBOARD.yaml](<C:/mlmvpn/docs/WORKBOARD.yaml>) | есть (active) | состояние работ |
-| [STATUS.md](<C:/mlmvpn/docs/STATUS.md>) | будет создан в M0-08 | генерируемая сводка |
+| [STATUS.md](<C:/mlmvpn/docs/STATUS.md>) | есть (M0-08) | генерируемая сводка |
 | [RUNBOOK.md](<C:/mlmvpn/docs/RUNBOOK.md>) | есть (M0-02) | эксплуатация |
 | `AGENTS.md` | есть | краткая точка входа для DSH |
 | [BACKEND_AND_DSH_RESEARCH.md](<C:/mlmvpn/docs/BACKEND_AND_DSH_RESEARCH.md>) | есть | исследование, не нормативно |
@@ -72,7 +72,6 @@ Skills — навигация и процедуры, а не источник б
 
 ## 5. Что будет добавлено по мере работы
 
-- `STATUS.md` и board-validator — M0-08.
 - Новые записи в `DECISIONS.md` — по мере решений.
 
 ## 6. Владение

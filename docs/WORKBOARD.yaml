@@ -1,7 +1,7 @@
 schema: 1
 project: mlmvpn
 state: active
-updated_at: '2026-12-24'
+updated_at: '2026-12-25'
 current_milestone: M0
 rules:
 - docs/INDEX.md
@@ -704,7 +704,7 @@ packages:
   milestone: M0
   title: Workboard automation and STATUS
   type: foundation
-  status: in_progress
+  status: done
   depends_on:
   - M0-01
   owner: orchestrator
@@ -727,7 +727,8 @@ packages:
   tests:
   - unit tests валидатора
   - CI check
-  evidence: []
+  evidence:
+  - 'Final independent review APPROVE by m0-08-review-2 (0 findings) on PR #10 head 7ad1e25; PR #10 merged as 303a443.'
   risk: лишний инструмент; держать минимальным
   write_scope:
   - tools/workboard/
@@ -752,15 +753,39 @@ packages:
     by: orchestrator
     reason: started M0-08 workboard automation
     ref: M0 plan
+  - from: in_progress
+    to: in_review
+    at: '2026-12-25'
+    by: orchestrator
+    reason: handoff; board validator and STATUS ready for review
+    ref: 7ad1e253449491df33eb15b269fba68844c14e91
+  - from: in_review
+    to: approved
+    at: '2026-12-25'
+    by: m0-08-review-2
+    reason: APPROVE; 0 findings
+    ref: 7ad1e253449491df33eb15b269fba68844c14e91
+  - from: approved
+    to: merged
+    at: '2026-12-25'
+    by: orchestrator
+    reason: 'PR #10 merged; required CI checks green'
+    ref: 303a443fdf5cdffd94c7979054acdc4b51711632
+  - from: merged
+    to: done
+    at: '2026-12-25'
+    by: orchestrator
+    reason: Review evidence recorded; M0-08 closed
+    ref: 303a443fdf5cdffd94c7979054acdc4b51711632
   human_gate: false
   review:
     required: true
-    reviewer: null
-    verdict: null
-    base_sha: null
-    head_sha: null
-    approved_sha: null
-    ci_run: null
+    reviewer: m0-08-review-2
+    verdict: APPROVE
+    base_sha: d32314f9991cfe225d80d8d5da7139dc152e8ffb
+    head_sha: 7ad1e253449491df33eb15b269fba68844c14e91
+    approved_sha: 7ad1e253449491df33eb15b269fba68844c14e91
+    ci_run: GitHub Actions run 51771728698 (verify/integration/compose success) on 7ad1e25
   inputs:
   - docs/WORKBOARD.yaml
   - docs/DEVELOPMENT_SYSTEM.md §4–§6
