@@ -17,6 +17,9 @@
     "test:integration": "pnpm build && node --experimental-vm-modules node_modules/jest/bin/jest.js --config jest.config.integration.mjs",
     "smoke:start": "node scripts/ci/smoke-start.mjs",
     "smoke:worker": "node scripts/ci/smoke-worker.mjs",
+    "board:validate": "node tools/workboard/cli.mjs validate",
+    "board:check": "node tools/workboard/cli.mjs check",
+    "status:generate": "node tools/workboard/cli.mjs generate",
     "migration:generate": "drizzle-kit generate --config=drizzle/config.ts",
     "migration:migrate": "drizzle-kit migrate --config=drizzle/config.ts",
     "migration:check": "drizzle-kit check --config=drizzle/config.ts",
@@ -49,6 +52,7 @@
     "supertest": "7.3.2",
     "testcontainers": "12.2.3",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.77.0"
+    "typescript-eslint": "8.77.0",
+    "yaml": "2.9.1"
   }
 }
