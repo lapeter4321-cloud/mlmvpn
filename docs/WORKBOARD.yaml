@@ -704,7 +704,7 @@ packages:
   milestone: M0
   title: Workboard automation and STATUS
   type: foundation
-  status: backlog
+  status: in_progress
   depends_on:
   - M0-01
   owner: orchestrator
@@ -731,11 +731,27 @@ packages:
   risk: лишний инструмент; держать минимальным
   write_scope:
   - tools/workboard/
-  - ci/
+  - .github/workflows/
   - package.json
+  - pnpm-lock.yaml
+  - test/
+  - jest.config.*
+  - docs/STATUS.md
   critical: false
   blocked_reason: null
-  history: []
+  history:
+  - from: backlog
+    to: ready
+    at: '2026-12-25'
+    by: orchestrator
+    reason: M0-01 done; M0-08 selected by owner
+    ref: M0 plan
+  - from: ready
+    to: in_progress
+    at: '2026-12-25'
+    by: orchestrator
+    reason: started M0-08 workboard automation
+    ref: M0 plan
   human_gate: false
   review:
     required: true
@@ -745,6 +761,12 @@ packages:
     head_sha: null
     approved_sha: null
     ci_run: null
+  inputs:
+  - docs/WORKBOARD.yaml
+  - docs/DEVELOPMENT_SYSTEM.md §4–§6
+  - docs/INDEX.md
+  - M0-01 done
+  - Node 24.24.0 / pnpm 12.30.1
 - id: M0-10
   milestone: M0
   title: Staging, secrets and deployment skeleton
