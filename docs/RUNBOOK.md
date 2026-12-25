@@ -13,6 +13,7 @@
   ```
 - pnpm: 12.30.1. Проверка: `pnpm --version`. (M0-02 security review подтвердил GHSA-jg5c-8mvg-5wph для pnpm 12.5.1; обновлено в пределах 12.x, см. DEC-0007/DEC-0008.)
 - Установка зависимостей: `pnpm install`; проверка: `pnpm verify` (typecheck, lint, build, Jest, HTTP/worker smoke).
+- Board: `pnpm board:validate`; после изменения board — `pnpm status:generate` (обновляет `docs/STATUS.md`); `pnpm board:check` проверяет board и совпадение STATUS. CI job `verify` запускает `board:check`.
 - Версия Node закреплена в `.node-version`; CI использует Node 24.24.0.
 
 ## 2. Локальные сервисы
@@ -34,7 +35,7 @@ pnpm services:down   # остановить контейнеры
 ## 3. CI
 
 - GitHub Actions workflow: `.github/workflows/ci.yml`; remote `origin` — `https://github.com/lapeter4321-cloud/mlmvpn.git`.
-- На push в `main` и PR: Node 24.24.0, pnpm 12.30.1, `pnpm install --frozen-lockfile`, `pnpm verify`, `pnpm migration:check`, `pnpm audit --audit-level=high`, gitleaks.
+- На push в `main` и PR: Node 24.24.0, pnpm 12.30.1, `pnpm install --frozen-lockfile`, `pnpm verify`, `pnpm board:check`, `pnpm migration:check`, `pnpm audit --audit-level=high`, gitleaks.
 - Сейчас CI включает `verify` (typecheck/lint/build/Jest/smoke, `migration:check` — реальный `drizzle-kit check`, audit, gitleaks), `integration` (Testcontainers PostgreSQL 18.7) и `compose` (build/up/health/migrate/worker SIGTERM/down). Branch protection требует `verify`, `integration` и `compose`.
 - CI должен быть зелёным до перевода пакета в review. Ветка `main` защищена: обязательный PR, обязательные status checks `verify`, `integration`, `compose`; force push и deletion запрещены, правила применяются и к администраторам. Репозиторий публичный по DEC-0009; прямые push в `main` запрещены.
 - Текущий статус CI и последние run/commit фиксируются в `WORKBOARD.yaml` (evidence); RUNBOOK не дублирует меняющиеся run ID. Проверено, что workflow запускается на push и PR; PR-путь проверялся отдельным тестовым PR (закрыт). Workflow: `actions/checkout@v5` с `fetch-depth: 0`, `pnpm/action-setup@v5`, `actions/setup-node@v6`, `gitleaks/gitleaks-action@v3`; permissions `contents: read`, `pull-requests: read`. Gitleaks использует `.gitleaks.toml` с точечным allowlist для известных синтетических примеров в CYV reference и env-тесте.
