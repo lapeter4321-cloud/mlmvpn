@@ -99,15 +99,7 @@ const BASE_TRANSITIONS = Object.freeze({
   changes_requested: Object.freeze(['in_progress', 'blocked']),
   approved: Object.freeze(['merged', 'blocked']),
   merged: Object.freeze(['done', 'blocked']),
-  blocked: Object.freeze([
-    'backlog',
-    'ready',
-    'in_progress',
-    'in_review',
-    'changes_requested',
-    'approved',
-    'merged',
-  ]),
+  blocked: Object.freeze([]),
   done: Object.freeze([]),
 });
 
@@ -144,6 +136,18 @@ function isNonEmptyStringArray(value) {
 
 function isSha(value) {
   return typeof value === 'string' && value.length === 40 && /^[0-9a-f]+$/i.test(value);
+}
+
+function isOwnerGatedDecision(pkg) {
+  if (!isObject(pkg)) return false;
+  const review = isObject(pkg.review) ? pkg.review : null;
+  return (
+    pkg.type === 'decision' &&
+    pkg.decider === 'owner' &&
+    pkg.human_gate === true &&
+    review !== null &&
+    review.required === false
+  );
 }
 
 function describeValue(value) {
@@ -249,6 +253,34 @@ function validateMilestones(board, errors) {
     }
   }
   return milestoneById;
+}
+
+function validateMilestoneCompletion(board, errors) {
+  if (!Array.isArray(board.milestones) || !Array.isArray(board.packages)) return;
+  board.milestones.forEach((milestone, index) => {
+    if (
+      !isObject(milestone) ||
+      milestone.status !== 'done' ||
+      !isNonEmptyString(milestone.id)
+    ) {
+      return;
+    }
+    const unfinished = board.packages.filter(
+      (pkg) => isObject(pkg) && pkg.milestone === milestone.id && pkg.status !== 'done',
+    );
+    if (unfinished.length > 0) {
+      const details = unfinished
+        .map((pkg) => {
+          const id = isNonEmptyString(pkg.id) ? pkg.id : '?';
+          return `${id} (${describeValue(pkg.status)})`;
+        })
+        .join(', ');
+      errors.push(
+        `milestones[${index}](${milestone.id}): milestone в status "done" ` +
+          `содержит пакеты не в "done": ${details}`,
+      );
+    }
+  });
 }
 
 function validateReviewShape(review, label, errors) {
@@ -396,8 +428,9 @@ function validatePackageShape(pkg, index, milestoneById, packageById, errors) {
   }
 }
 
-function isAllowedTransition(from, to, type) {
-  if (from === 'backlog' && to === 'done' && type === 'decision') return true;
+function isAllowedTransition(from, to, pkg, blockedReturnStatus) {
+  if (from === 'backlog' && to === 'done') return isOwnerGatedDecision(pkg);
+  if (from === 'blocked') return blockedReturnStatus !== null && to === blockedReturnStatus;
   const allowed = BASE_TRANSITIONS[from];
   return Array.isArray(allowed) && allowed.includes(to);
 }
@@ -417,6 +450,7 @@ function validatePackageHistory(pkg, label, errors) {
   }
 
   let previous = 'backlog';
+  let blockedReturnStatus = null;
   history.forEach((event, index) => {
     const eventLabel = `${label}.history[${index}]`;
     if (!isObject(event)) {
@@ -453,11 +487,50 @@ function validatePackageHistory(pkg, label, errors) {
           `получено ${describeValue(from)}`,
       );
     }
-    if (fromValid && toValid && !isAllowedTransition(from, to, pkg.type)) {
-      errors.push(
-        `${eventLabel}: недопустимый переход ${describeValue(from)} → ${describeValue(to)} ` +
-          `для type ${describeValue(pkg.type)}`,
-      );
+    if (fromValid && toValid && !isAllowedTransition(from, to, pkg, blockedReturnStatus)) {
+      if (from === 'blocked') {
+        errors.push(
+          `${eventLabel}: недопустимый переход ${describeValue(from)} → ${describeValue(to)} ` +
+            '(возврат из "blocked" возможен только в состояние до блокировки ' +
+            `${describeValue(blockedReturnStatus)})`,
+        );
+      } else {
+        errors.push(
+          `${eventLabel}: недопустимый переход ${describeValue(from)} → ${describeValue(to)} ` +
+            `для type ${describeValue(pkg.type)}`,
+        );
+      }
+    }
+    if (to === 'blocked') {
+      blockedReturnStatus = from;
+    } else if (from === 'blocked') {
+      blockedReturnStatus = null;
+    }
+    if (to === 'approved') {
+      if (from !== 'blocked') {
+        const review = isObject(pkg.review) ? pkg.review : null;
+        if (review && review.required === true) {
+          if (!isNonEmptyString(review.reviewer) || event.by !== review.reviewer) {
+            errors.push(
+              `${eventLabel}.by: переход в "approved" должен быть выполнен reviewer ` +
+                `${describeValue(review.reviewer)} (by = ${describeValue(event.by)})`,
+            );
+          }
+        } else if (review && review.required === false && isOwnerGatedDecision(pkg)) {
+          if (event.by !== 'owner') {
+            errors.push(
+              `${eventLabel}.by: для owner-gated decision переход в "approved" ` +
+                `должен иметь by: "owner" (сейчас ${describeValue(event.by)})`,
+            );
+          }
+        }
+      }
+      if (Object.hasOwn(event, 'verdict') && event.verdict !== 'APPROVE') {
+        errors.push(
+          `${eventLabel}.verdict: для перехода в "approved" допустим только "APPROVE" ` +
+            `(сейчас ${describeValue(event.verdict)})`,
+        );
+      }
     }
     previous = to;
   });
@@ -475,7 +548,25 @@ function validatePackageReview(pkg, label, errors) {
   const review = isObject(pkg.review) ? pkg.review : null;
   if (!review) return;
 
-  if (REVIEW_EVIDENCE_STATUSES.has(pkg.status) && review.required === true) {
+  if (review.required === false) {
+    if (!isOwnerGatedDecision(pkg)) {
+      errors.push(
+        `${label}.review.required: review.required=false допустим только для ` +
+          'owner-gated decision (type "decision", decider "owner", human_gate: true)',
+      );
+    }
+    for (const field of ['reviewer', 'verdict', 'base_sha', 'head_sha', 'approved_sha', 'ci_run']) {
+      if (review[field] !== null && review[field] !== undefined) {
+        errors.push(
+          `${label}.review.${field}: для review.required=false должно быть null`,
+        );
+      }
+    }
+  }
+
+  const finalStatus = REVIEW_EVIDENCE_STATUSES.has(pkg.status);
+
+  if (finalStatus && review.required === true) {
     if (!isNonEmptyString(review.reviewer)) {
       errors.push(
         `${label}.review.reviewer: обязателен reviewer для status ` +
@@ -504,42 +595,39 @@ function validatePackageReview(pkg, label, errors) {
     }
   }
 
-  if (pkg.status !== 'done') return;
+  if (
+    review.approved_sha !== null &&
+    review.approved_sha !== undefined &&
+    review.head_sha !== null &&
+    review.head_sha !== undefined &&
+    review.approved_sha !== review.head_sha
+  ) {
+    errors.push(`${label}.review.approved_sha: должен совпадать с head_sha`);
+  }
 
-  if (!isNonEmptyStringArray(pkg.evidence)) {
+  if (pkg.status === 'done' && !isNonEmptyStringArray(pkg.evidence)) {
     errors.push(`${label}.evidence: для status "done" требуется непустой evidence`);
   }
 
-  if (review.required === true) return;
-
-  if (review.required !== false) return;
-
-  if (pkg.type !== 'decision') {
-    errors.push(
-      `${label}.type: status "done" без review допустим только для type "decision" ` +
-        'с owner gate',
-    );
-  }
-  if (pkg.decider !== 'owner') {
-    errors.push(`${label}.decider: для owner decision требуется decider: "owner"`);
-  }
-  if (pkg.human_gate !== true) {
-    errors.push(`${label}.human_gate: для owner decision требуется human_gate: true`);
-  }
-  const ownerHistory =
-    Array.isArray(pkg.history) &&
-    pkg.history.some(
-      (event) => isObject(event) && event.to === 'done' && event.by === 'owner',
-    );
-  if (!ownerHistory) {
-    errors.push(
-      `${label}.history: для owner decision требуется переход в "done" с by: "owner"`,
-    );
-  }
-  for (const field of ['reviewer', 'verdict', 'base_sha', 'head_sha', 'approved_sha', 'ci_run']) {
-    if (review[field] !== null && review[field] !== undefined) {
+  if (finalStatus && review.required === false) {
+    if (pkg.status !== 'done' && !isNonEmptyStringArray(pkg.evidence)) {
       errors.push(
-        `${label}.review.${field}: для owner decision без review должно быть null`,
+        `${label}.evidence: для status ${describeValue(pkg.status)} с review.required=false ` +
+          'требуется непустой evidence владельца',
+      );
+    }
+    const ownerRecord =
+      Array.isArray(pkg.history) &&
+      pkg.history.some((event) => {
+        if (!isObject(event) || event.by !== 'owner') return false;
+        if (event.to === 'approved') return true;
+        return pkg.status === 'done' && event.to === 'done';
+      });
+    if (!ownerRecord) {
+      errors.push(
+        `${label}.history: для status ${describeValue(pkg.status)} с review.required=false ` +
+          'требуется запись owner: событие с by: "owner" и to: "approved"' +
+          (pkg.status === 'done' ? ' или "done"' : ''),
       );
     }
   }
@@ -662,6 +750,8 @@ export function validateWorkboard(board) {
     }
     validatePackageShape(pkg, index, milestoneById, packageById, errors);
   });
+
+  validateMilestoneCompletion(board, errors);
 
   const edges = new Map();
   board.packages.forEach((pkg, index) => {

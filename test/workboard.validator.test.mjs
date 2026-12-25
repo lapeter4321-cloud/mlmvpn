@@ -113,6 +113,30 @@ describe('WORKBOARD validator', () => {
     expectInvalid(unknownReference, /T0-04[^\n]*неизвестный milestone[^\n]*M9/);
   });
 
+  test('requires all packages of a done milestone to be done', () => {
+    const unfinished = makeBoard([
+      makePackage('P1', { milestone: 'M1', status: 'backlog' }),
+    ]);
+    unfinished.milestones[1].status = 'done';
+    expectInvalid(unfinished, /M1[^\n]*status "done"[^\n]*P1/);
+
+    const finished = makeBoard([
+      makePackage('P1', {
+        milestone: 'M1',
+        type: 'decision',
+        decider: 'owner',
+        human_gate: true,
+        status: 'done',
+        owner: 'owner',
+        evidence: ['owner accepted'],
+        review: { required: false },
+        history: [event('backlog', 'done', { by: 'owner' })],
+      }),
+    ]);
+    finished.milestones[1].status = 'done';
+    expect(errorsFor(finished)).toEqual([]);
+  });
+
   test('rejects duplicate package and milestone ids', () => {
     expectInvalid(
       makeBoard([makePackage('P1'), makePackage('P1')]),
@@ -207,6 +231,33 @@ describe('WORKBOARD validator', () => {
     );
   });
 
+  test('allows backlog -> done only for owner-gated decision', () => {
+    const board = makeBoard([
+      makePackage('D1', {
+        type: 'decision',
+        decider: 'owner',
+        human_gate: true,
+        status: 'done',
+        owner: 'owner',
+        evidence: ['technical review passed'],
+        history: [event('backlog', 'done')],
+        review: {
+          required: true,
+          reviewer: 'reviewer-1',
+          verdict: 'APPROVE',
+          base_sha: SHA_BASE,
+          head_sha: SHA_HEAD,
+          approved_sha: SHA_HEAD,
+          ci_run: 'CI run 1',
+        },
+      }),
+    ]);
+    expectInvalid(
+      board,
+      /D1[^\n]*недопустимый переход[^\n]*backlog[^\n]*done/,
+    );
+  });
+
   test('accepts blocked with a reason and rejects blocked without one', () => {
     const board = makeBoard([
       makePackage('P1', {
@@ -221,6 +272,99 @@ describe('WORKBOARD validator', () => {
     const withoutReason = cloneBoard(board);
     findPackage(withoutReason, 'P1').blocked_reason = null;
     expectInvalid(withoutReason, /P1[^\n]*blocked_reason/);
+  });
+
+  test('returns from blocked only to the state before blocking', () => {
+    const fromBacklog = makeBoard([
+      makePackage('P1', {
+        status: 'backlog',
+        history: [event('backlog', 'blocked'), event('blocked', 'backlog')],
+      }),
+    ]);
+    expect(errorsFor(fromBacklog)).toEqual([]);
+
+    const fromReady = makeBoard([
+      makePackage('P1', {
+        status: 'ready',
+        history: [
+          event('backlog', 'ready'),
+          event('ready', 'blocked'),
+          event('blocked', 'ready'),
+        ],
+      }),
+    ]);
+    expect(errorsFor(fromReady)).toEqual([]);
+
+    const fromInProgress = makeBoard([
+      makePackage('P1', {
+        status: 'in_progress',
+        inputs: ['input'],
+        history: [
+          event('backlog', 'ready'),
+          event('ready', 'in_progress'),
+          event('in_progress', 'blocked'),
+          event('blocked', 'in_progress'),
+        ],
+      }),
+    ]);
+    expect(errorsFor(fromInProgress)).toEqual([]);
+
+    const reviewEvidence = {
+      required: true,
+      reviewer: 'reviewer-1',
+      verdict: 'APPROVE',
+      base_sha: SHA_BASE,
+      head_sha: SHA_HEAD,
+      approved_sha: SHA_HEAD,
+      ci_run: 'CI run 1',
+    };
+
+    const blockedThenMerged = makeBoard([
+      makePackage('P1', {
+        status: 'merged',
+        inputs: ['input'],
+        review: reviewEvidence,
+        history: [event('backlog', 'blocked'), event('blocked', 'merged')],
+      }),
+    ]);
+    expectInvalid(
+      blockedThenMerged,
+      /P1[^\n]*history\[1\][^\n]*blocked[^\n]*merged/,
+    );
+
+    const readyBlockedApproved = makeBoard([
+      makePackage('P1', {
+        status: 'approved',
+        inputs: ['input'],
+        review: reviewEvidence,
+        history: [
+          event('backlog', 'ready'),
+          event('ready', 'blocked'),
+          event('blocked', 'approved'),
+        ],
+      }),
+    ]);
+    expectInvalid(
+      readyBlockedApproved,
+      /P1[^\n]*history\[2\][^\n]*blocked[^\n]*approved/,
+    );
+
+    const returnToApproved = makeBoard([
+      makePackage('P1', {
+        status: 'approved',
+        inputs: ['input'],
+        review: reviewEvidence,
+        history: [
+          event('backlog', 'ready'),
+          event('ready', 'in_progress'),
+          event('in_progress', 'in_review'),
+          event('in_review', 'approved', { by: 'reviewer-1' }),
+          event('approved', 'blocked'),
+          event('blocked', 'approved'),
+        ],
+      }),
+    ]);
+    expect(errorsFor(returnToApproved)).toEqual([]);
   });
 
   test.each([
@@ -255,7 +399,7 @@ describe('WORKBOARD validator', () => {
       approved_sha: null,
       ci_run: null,
     };
-    expectInvalid(board, /T0-01[^\n]*(decision|owner)/);
+    expectInvalid(board, /T0-01[^\n]*review\.required[^\n]*owner-gated decision/);
   });
 
   test('rejects owner decision done without owner records', () => {
@@ -270,6 +414,178 @@ describe('WORKBOARD validator', () => {
     const noEvidence = validBoard();
     findPackage(noEvidence, 'T0-00').evidence = [];
     expectInvalid(noEvidence, /T0-00[^\n]*evidence/);
+  });
+
+  test.each(['approved', 'merged'])(
+    'rejects non-decision %s package with review.required=false',
+    (status) => {
+      const history = [
+        event('backlog', 'ready'),
+        event('ready', 'in_progress'),
+        event('in_progress', 'in_review'),
+        event('in_review', 'approved'),
+      ];
+      if (status === 'merged') history.push(event('approved', 'merged'));
+
+      const board = makeBoard([
+        makePackage('P1', {
+          type: 'feature',
+          status,
+          inputs: ['input'],
+          evidence: ['owner evidence'],
+          history,
+          review: {
+            required: false,
+            reviewer: null,
+            verdict: null,
+            base_sha: null,
+            head_sha: null,
+            approved_sha: null,
+            ci_run: null,
+          },
+        }),
+      ]);
+      expectInvalid(
+        board,
+        /P1[^\n]*review\.required[^\n]*owner-gated decision/,
+      );
+    },
+  );
+
+  test.each(['approved', 'merged'])(
+    'requires full review evidence for non-decision %s package',
+    (status) => {
+      const history = [
+        event('backlog', 'ready'),
+        event('ready', 'in_progress'),
+        event('in_progress', 'in_review'),
+        event('in_review', 'approved'),
+      ];
+      if (status === 'merged') history.push(event('approved', 'merged'));
+
+      const board = makeBoard([
+        makePackage('P1', {
+          type: 'feature',
+          status,
+          inputs: ['input'],
+          history,
+          review: {
+            required: true,
+            reviewer: null,
+            verdict: null,
+            base_sha: null,
+            head_sha: null,
+            approved_sha: null,
+            ci_run: null,
+          },
+        }),
+      ]);
+      const result = validateWorkboard(board);
+      expect(result.valid).toBe(false);
+      const text = result.errors.join('\n');
+      expect(text).toMatch(/P1[^\n]*review\.reviewer/);
+      expect(text).toMatch(/P1[^\n]*review\.verdict/);
+      expect(text).toMatch(/P1[^\n]*review\.approved_sha/);
+      expect(text).toMatch(/P1[^\n]*review\.ci_run/);
+    },
+  );
+
+  test('accepts owner-gated decision without technical review at final statuses', () => {
+    const approvedHistory = [
+      event('backlog', 'ready'),
+      event('ready', 'in_progress'),
+      event('in_progress', 'in_review'),
+      event('in_review', 'approved', { by: 'owner' }),
+    ];
+    const build = (status, history) =>
+      makeBoard([
+        makePackage('D1', {
+          type: 'decision',
+          decider: 'owner',
+          human_gate: true,
+          status,
+          owner: 'owner',
+          evidence: ['owner accepted'],
+          history,
+          review: { required: false },
+        }),
+      ]);
+
+    expect(errorsFor(build('approved', approvedHistory))).toEqual([]);
+    expect(
+      errorsFor(build('merged', [...approvedHistory, event('approved', 'merged')])),
+    ).toEqual([]);
+    expect(
+      errorsFor(
+        build('done', [
+          ...approvedHistory,
+          event('approved', 'merged'),
+          event('merged', 'done'),
+        ]),
+      ),
+    ).toEqual([]);
+  });
+
+  test('requires owner evidence and owner approval for owner-gated decision', () => {
+    const approvedHistory = [
+      event('backlog', 'ready'),
+      event('ready', 'in_progress'),
+      event('in_progress', 'in_review'),
+      event('in_review', 'approved', { by: 'owner' }),
+    ];
+    const build = (overrides) =>
+      makeBoard([
+        makePackage('D1', {
+          type: 'decision',
+          decider: 'owner',
+          human_gate: true,
+          status: 'approved',
+          owner: 'owner',
+          evidence: ['owner accepted'],
+          history: approvedHistory,
+          review: { required: false },
+          ...overrides,
+        }),
+      ]);
+
+    expectInvalid(build({ evidence: [] }), /D1[^\n]*evidence/);
+
+    const noOwnerApproval = build({});
+    findPackage(noOwnerApproval, 'D1').history[3].by = 'orchestrator';
+    expectInvalid(noOwnerApproval, /D1[^\n]*history\[3\][^\n]*owner/);
+  });
+
+  test('cross-checks review evidence against SHAs and approval history', () => {
+    const mismatch = validBoard();
+    findPackage(mismatch, 'T0-01').review.head_sha = SHA_BASE;
+    expectInvalid(mismatch, /T0-01[^\n]*approved_sha[^\n]*head_sha/);
+
+    const wrongReviewer = validBoard();
+    const wrongReviewerPkg = findPackage(wrongReviewer, 'T0-01');
+    const approvalIndex = wrongReviewerPkg.history.findIndex(
+      (item) => item.to === 'approved',
+    );
+    wrongReviewerPkg.history[approvalIndex].by = 'someone-else';
+    expectInvalid(
+      wrongReviewer,
+      new RegExp(`T0-01[^\\n]*history\\[${approvalIndex}\\]\\.by[^\\n]*reviewer`),
+    );
+
+    const badVerdict = validBoard();
+    const badVerdictPkg = findPackage(badVerdict, 'T0-01');
+    const badVerdictIndex = badVerdictPkg.history.findIndex(
+      (item) => item.to === 'approved',
+    );
+    badVerdictPkg.history[badVerdictIndex].verdict = 'CHANGES_REQUESTED';
+    expectInvalid(
+      badVerdict,
+      new RegExp(`T0-01[^\\n]*history\\[${badVerdictIndex}\\]\\.verdict[^\\n]*APPROVE`),
+    );
+
+    const goodVerdict = validBoard();
+    const goodVerdictPkg = findPackage(goodVerdict, 'T0-01');
+    goodVerdictPkg.history.find((item) => item.to === 'approved').verdict = 'APPROVE';
+    expect(errorsFor(goodVerdict)).toEqual([]);
   });
 
   test.each(['at', 'by', 'reason', 'ref'])(
