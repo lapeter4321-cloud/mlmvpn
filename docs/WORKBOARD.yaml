@@ -660,7 +660,7 @@ packages:
   milestone: M0
   title: P0 product and NFR decisions
   type: decision
-  status: backlog
+  status: in_progress
   depends_on:
   - M0-00
   owner: owner
@@ -689,7 +689,19 @@ packages:
   - docs/DECISIONS.md
   critical: false
   blocked_reason: null
-  history: []
+  history:
+  - from: backlog
+    to: ready
+    at: '2026-12-25'
+    by: owner
+    reason: owner selected M0-07
+    ref: owner request
+  - from: ready
+    to: in_progress
+    at: '2026-12-25'
+    by: orchestrator
+    reason: preparing owner decision brief
+    ref: M0-07
   human_gate: true
   review:
     required: false
@@ -700,6 +712,12 @@ packages:
     approved_sha: null
     ci_run: null
   decider: owner
+  inputs:
+  - docs/ARCHITECTURE_BASELINE.md §4.3, §5–§7, §16
+  - docs/BACKEND_AND_DSH_RESEARCH.md §6
+  - docs/DECISIONS.md DEC-0002, DEC-0004, DEC-0009
+  - docs/WORKBOARD.yaml M0-07 scope
+  - 'Owner constraints: 10k target; no admin panel; no code by owner'
 - id: M0-08
   milestone: M0
   title: Workboard automation and STATUS
