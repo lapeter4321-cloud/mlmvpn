@@ -12,10 +12,10 @@
 
 | Статус | Пакетов |
 | --- | ---: |
-| backlog | 5 |
+| backlog | 4 |
 | blocked | 0 |
 | ready | 0 |
-| in_progress | 0 |
+| in_progress | 1 |
 | in_review | 0 |
 | changes_requested | 0 |
 | approved | 0 |
@@ -34,13 +34,13 @@
 | M0-04 | M0 | Auth spike: official Nest auth/authorization | backlog | M0-03, M0-06, M0-07 | — |
 | M0-05 | M0 | Reliability spike: outbox, mail, BullMQ | backlog | M0-03, M0-06 | — |
 | M0-06 | M0 | External contract inventory | backlog | M0-02 | — |
-| M0-07 | M0 | P0 product and NFR decisions | backlog | M0-00 | — |
+| M0-07 | M0 | P0 product and NFR decisions | in_progress | M0-00 | — |
 | M0-08 | M0 | Workboard automation and STATUS | done | M0-01 | APPROVE |
 | M0-10 | M0 | Staging, secrets and deployment skeleton | backlog | M0-02, M0-07 | — |
 
 ## В работе (in_progress)
 
-- нет
+- M0-07 — P0 product and NFR decisions (owner: owner; с 2026-12-25)
 
 ## На ревью (in_review)
 
@@ -53,4 +53,3 @@
 ## Следующие eligible пакеты
 
 - M0-06 — External contract inventory (backlog; зависимости выполнены)
-- M0-07 — P0 product and NFR decisions (backlog; зависимости выполнены)
