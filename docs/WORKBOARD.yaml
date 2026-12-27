@@ -1103,7 +1103,7 @@ packages:
   milestone: M0
   title: Baseline reconciliation with DEC-0011/12/13
   type: foundation
-  status: in_progress
+  status: done
   depends_on:
   - M0-11
   owner: orchestrator
@@ -1137,7 +1137,15 @@ packages:
   - grep по baseline на blocked/deactivated/logical delete/один месяц в действующих правилах
   - 'сверка периода 30 дней: [start, start + 30×24h) в UTC'
   - pnpm board:validate, status:generate, board:check
-  evidence: []
+  evidence:
+  - 'Baseline aligned with DEC-0011: 30 days = 30×24h, UTC, half-open interval; Lava MONTHLY caveat recorded.'
+  - 'Baseline aligned with DEC-0012/0013: only active/deleted; no blocked/deactivated/logical delete; deletion by user, no
+    manual operator; node removed; direct referrals become roots; financial/audit retained anonymized; re-registration creates
+    separate account.'
+  - 'Open issue recorded in §16.1/§16.3 п.10: whether to cancel an active Lava recurring subscription on account deletion
+    (DEC-0012/13 do not define it); must be decided before deletion implementation/M3.'
+  - 'Review: APPROVE by m0-12-review after minor fixes; PR #19 merged as 6d2db29.'
+  - No new business rules beyond accepted decisions; no secrets; CI success.
   risk: изменения затрагивают бизнес-разделы baseline; легко случайно расширить правила сверх принятых DEC
   write_scope:
   - docs/ARCHITECTURE_BASELINE.md
@@ -1158,12 +1166,36 @@ packages:
     by: orchestrator
     reason: started baseline reconciliation
     ref: M0-12
+  - from: in_progress
+    to: in_review
+    at: '2026-12-27'
+    by: orchestrator
+    reason: baseline reconciliation ready for review
+    ref: 78b992b0742dbe493182bfdba7af151d174bd69b
+  - from: in_review
+    to: approved
+    at: '2026-12-27'
+    by: m0-12-review
+    reason: APPROVE after minor fixes
+    ref: 78b992b0742dbe493182bfdba7af151d174bd69b
+  - from: approved
+    to: merged
+    at: '2026-12-27'
+    by: orchestrator
+    reason: 'PR #19 merged'
+    ref: 6d2db2986baa8d703d5c068559e3b3f10a756612
+  - from: merged
+    to: done
+    at: '2026-12-27'
+    by: orchestrator
+    reason: M0-12 baseline reconciliation closed
+    ref: 6d2db2986baa8d703d5c068559e3b3f10a756612
   human_gate: false
   review:
     required: true
-    reviewer: null
-    verdict: null
-    base_sha: null
-    head_sha: null
-    approved_sha: null
-    ci_run: null
+    reviewer: m0-12-review
+    verdict: APPROVE
+    base_sha: 70cb389b2742bd35c1cae884d2e2263d722dd51b
+    head_sha: 78b992b0742dbe493182bfdba7af151d174bd69b
+    approved_sha: 78b992b0742dbe493182bfdba7af151d174bd69b
+    ci_run: GitHub Actions run 52103121976 (verify/integration/compose success) on 78b992b
