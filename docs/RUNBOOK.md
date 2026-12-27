@@ -1,6 +1,6 @@
 # RUNBOOK — mlmvpn
 
-**Статус:** создан в M0-02, обновлён в M0-03, M0-10 и M1-02; дополняется по мере появления окружений и эксплуатации. Не заменяет baseline и решения.
+**Статус:** создан в M0-02, обновлён в M0-03, M0-10, M1-02 и M1-05; дополняется по мере появления окружений и эксплуатации. Не заменяет baseline и решения.
 **Дата:** 2026-12-24; обновлено 2026-12-27.
 
 ## 1. Локальное окружение
@@ -54,7 +54,8 @@ pnpm services:down   # остановить контейнеры
   docker compose -f docker/compose.staging.yml --env-file "$MLMVPN_STAGING_ENV_FILE" exec -T api sh -c 'ls -t /app/mail | head'
   docker compose -f docker/compose.staging.yml --env-file "$MLMVPN_STAGING_ENV_FILE" exec -T api sh -c 'cat "/app/mail/<file>"'
   ```
-- `deploy.sh` smoke проверяет только `/health` и `/echo`; auth magic link/CSRF проверяются Jest auth e2e (InMemoryMailTransport) и ручной staging-проверкой. Живой Resend должен быть проверен в M0-06B до production.
+- `deploy.sh` smoke проверяет только `/health` и `/echo`; auth magic link/CSRF/rate limit проверяются Jest auth e2e (InMemoryMailTransport, Valkey) и ручной staging-проверкой. Живой Resend должен быть проверен в M0-06B до production.
+- M1-05 auth rate limiting (DEC-0029): `AUTH_RATE_LIMIT_LIMIT` (по умолчанию 60), `AUTH_RATE_LIMIT_TTL_MS`/`AUTH_RATE_LIMIT_BLOCK_MS` (60000) и `AUTH_RATE_LIMIT_KEY_PREFIX` (`mlmvpn:auth`); лимит применяется на auth-маршрут per client IP. `TRUST_PROXY=1` соответствует текущей топологии: наружу опубликован только Caddy, API напрямую недоступен. `429` содержит `Retry-After`; при недоступности Valkey включается per-instance memory fallback (менее строгий, не shared). Не выставлять `TRUST_PROXY` больше 1 без согласования топологии; не публиковать API напрямую в обход Caddy.
 - Deploy/rollback state: `tmp/staging/current-image`, `tmp/staging/previous-image`; rollback переключает image tag и не откатывает схему БД. Повторный deploy того же tag может перезаписать previous тем же образом; это ограничение скелета до появления истории деплоев.
 - `deploy.sh` собирает образ из рабочего дерева и по умолчанию тегирует его коротким git SHA; незакоммиченные изменения не блокируются. Для воспроизводимого staging использовать чистый commit и явный tag.
 - После работы: `down.sh`; named volumes (`mlmvpn-staging_pgdata`, `mlmvpn-staging_valkeydata`, `mlmvpn-staging_maildata`, `caddydata`) сохраняются, `down.sh --volumes` удаляет их (включая `.eml`). Production не затрагивается.

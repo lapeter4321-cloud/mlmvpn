@@ -1920,7 +1920,7 @@ packages:
   milestone: M1
   title: Rate limiting, auth hardening and local staging smoke
   type: hardening
-  status: in_progress
+  status: done
   depends_on:
   - M1-02
   - M1-03
@@ -1953,7 +1953,19 @@ packages:
   tests:
   - unit/integration/e2e rate limits, CSRF, cookie, session
   - local staging smoke and secret scan
-  evidence: []
+  evidence:
+  - Auth rate limiting via rate-limiter-flexible/RateLimiterRedis + Valkey behind thin Nest guard (DEC-0029); @nestjs/throttler
+    6.8.0 removed because CJS/ESM cycle under Nest 12 + Jest.
+  - Per-route/per-IP keys (class+handler+client IP), trust proxy configured (default 1 for Caddy), 429/Retry-After and X-RateLimit
+    headers; lazy memory fallback on Valkey outage; 60/min default, env-configurable.
+  - 'Tests: 169/169 full; auth 19/19; shared Valkey limit across app restart, magic-link/code/OIDC 429, Retry-After; health/echo/openapi/swagger
+    and auth tests no open handles; DB/Valkey-less start smoke passes.'
+  - 'Local staging: deploy/build with rate limiter, /health, /echo, /auth/me 401, magic-link 202; stack stopped, test image
+    and maildata removed.'
+  - 'CI 52153912979 success; review APPROVE on ed93d4d; PR #52 merged 2cf6553.'
+  - 'Residual low: X-RateLimit headers/fallback/IP split not all automated; fallback transitions not logged; TRUST_PROXY=1
+    safe only behind exactly one trusted proxy; /auth/me and other auth routes share the same per-route 60/min policy; memory
+    fallback is per-instance; fixed-window burst at boundaries.'
   risk: Rate limit store и auth endpoints — критический путь; локальный staging не заменяет public M0-06B.
   write_scope:
   - src/auth/
@@ -1981,12 +1993,36 @@ packages:
     by: orchestrator
     reason: started auth rate limiting/hardening/staging smoke
     ref: M1-05
+  - from: in_progress
+    to: in_review
+    at: '2026-12-27'
+    by: orchestrator
+    reason: rate limiting, trust proxy, tests and local staging smoke ready for review
+    ref: ed93d4d
+  - from: in_review
+    to: approved
+    at: '2026-12-27'
+    by: m1-05-review
+    reason: APPROVE; no blocking findings
+    ref: ed93d4d521234b952018c8a5a60d15600d2a14c1
+  - from: approved
+    to: merged
+    at: '2026-12-27'
+    by: orchestrator
+    reason: 'PR #52 merged'
+    ref: 2cf65536fbe85bb806c3afc1ea519a6ee0f0d752
+  - from: merged
+    to: done
+    at: '2026-12-27'
+    by: orchestrator
+    reason: M1-05 rate limiting and staging smoke closed
+    ref: 2cf65536fbe85bb806c3afc1ea519a6ee0f0d752
   human_gate: false
   review:
     required: true
-    reviewer: null
-    verdict: null
-    base_sha: null
-    head_sha: null
-    approved_sha: null
-    ci_run: null
+    reviewer: m1-05-review
+    verdict: APPROVE
+    base_sha: 0755acca4baca7b8a137f086165231f9be8b8436
+    head_sha: ed93d4d521234b952018c8a5a60d15600d2a14c1
+    approved_sha: ed93d4d521234b952018c8a5a60d15600d2a14c1
+    ci_run: GitHub Actions run 52153912979 (verify/integration/compose success) on ed93d4d
