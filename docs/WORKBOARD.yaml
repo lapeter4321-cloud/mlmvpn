@@ -62,7 +62,8 @@ milestones:
     корнями (DEC-0012/0013).
   - Конкурентные тесты, property-based тесты леса, отсутствие циклов.
   - Staging smoke и приёмка владельца.
-  note: M2-05 added to cover baseline §12.3 new-account registration via referral token; M2 cannot close before M2-05 is done.
+  note: M2-04 done. M2-05 (new-account registration via referral token) remains before M2 close; backfill and M3 real funding
+    port are follow-ups.
   owner_accepted_at: '2026-12-27'
   owner_accepted_by: owner
   owner_acceptance_ref: 'chat: Принимаю план M2'
@@ -2343,7 +2344,7 @@ packages:
   milestone: M2
   title: Qualification recalculation, concurrency/property tests and staging smoke
   type: hardening
-  status: in_progress
+  status: done
   depends_on:
   - M2-02
   - M2-03
@@ -2375,7 +2376,21 @@ packages:
   tests:
   - property-based and concurrency tests
   - local staging smoke
-  evidence: []
+  evidence:
+  - 'Atomic ReferralService: setParent transaction reparents + recalcs moved account and old/new parent chains; deletion removes
+    node returns formerParentId, service finalizes deleted Q and former parent in the same transaction; funding hook recalculateForFundingChange.'
+  - QualificationEngine transaction-scoped entry point and engine provider wiring; default NoPaidFundingFactPort (M3 must
+    replace); test helper overrides port with deterministic fake.
+  - Account deletion now removes referral node before status update (lock order), then clears deleted Q and recalculates old
+    parent chain; direct children become roots and preserve Q.
+  - 'Tests: 194/194 full; 23 referral tests incl. paid threshold, reparent old/new, deletion old-parent + roots, concurrent
+    attaches, funding hook; 6 engine, 6 repository, 5 links. CI 52176907893; review APPROVE; PR #67 merged 3b3ca9e.'
+  - 'Local staging smoke: built/deployed m2-04-local; health/echo passed; GET /referrals/links/not-a-token -> {valid:false};
+    anonymous POST /referrals/links -> 401; migration applied. Staging stopped, image/maildata removed, local state restored.
+    Q-positive was covered by Jest with fake funding (no-paid staging provider); M3 provides real funding facts.'
+  - 'Residual: no backfill/initial qualification pass (M3/entitlement follow-up); public repository write APIs can bypass
+    recalculation; some integration test gaps; duplicate history for reparent recalc; Q-positive staging not run; M2-05 registration
+    gap remains.'
   risk: M2 зависит от funding port вместо реальной оплаты; фактическая интеграция M3 позже.
   write_scope:
   - src/referrals/
@@ -2398,15 +2413,39 @@ packages:
     by: orchestrator
     reason: started M2-04 qualification integration
     ref: M2 active
+  - from: in_progress
+    to: in_review
+    at: '2026-12-28'
+    by: orchestrator
+    reason: qualification integration, provider wiring, tests and staging smoke ready
+    ref: a395f9f
+  - from: in_review
+    to: approved
+    at: '2026-12-28'
+    by: m2-04-review
+    reason: APPROVE; no blocking defects
+    ref: a395f9f3ce1148d7f3f68660d02ddec9343c32db
+  - from: approved
+    to: merged
+    at: '2026-12-28'
+    by: orchestrator
+    reason: 'PR #67 merged'
+    ref: 3b3ca9e920250a7a8fb130af3b3229e0d11247b2
+  - from: merged
+    to: done
+    at: '2026-12-28'
+    by: orchestrator
+    reason: M2-04 qualification integration closed
+    ref: 3b3ca9e920250a7a8fb130af3b3229e0d11247b2
   human_gate: false
   review:
     required: true
-    reviewer: null
-    verdict: null
-    base_sha: null
-    head_sha: null
-    approved_sha: null
-    ci_run: null
+    reviewer: m2-04-review
+    verdict: APPROVE
+    base_sha: 9908cba3720977a30bd67c99c737cedba5b6ea63
+    head_sha: a395f9f3ce1148d7f3f68660d02ddec9343c32db
+    approved_sha: a395f9f3ce1148d7f3f68660d02ddec9343c32db
+    ci_run: GitHub Actions run 52176907893 (verify/integration/compose success) on a395f9f
 - id: M2-05
   milestone: M2
   title: New-account registration through referral token
