@@ -28,7 +28,7 @@
 | БД | брать | PostgreSQL 18.7 | accepted (DEC-0002) |
 | ORM | брать | Drizzle ORM 0.45.4 + Drizzle Kit 0.31.11 | accepted (DEC-0002) |
 | Очередь | брать | BullMQ 6.9.1 + Valkey 9.2.x (Redis backend) | accepted (DEC-0002); не PG backend |
-| Auth | брать | `@nestjs/authentication` 1.1.0 + `@nestjs/authorization` 1.0.0 | кандидат, spike |
+| Auth | брать | `@nestjs/authentication` 1.1.0 + `@nestjs/authorization` 1.0.0 | accepted (M0-04, DEC-0023) |
 | Outbox/inbox | брать | `@nestjs/outbox` 1.0.1 | кандидат, spike |
 | Email | брать | `@nestjs/mail` 1.0.1 + ResendTransport | кандидат, spike |
 | Telegram bot | брать | grammy 1.48.0 | кандидат, spike |
@@ -44,8 +44,8 @@
 
 | Пакет | Версия | Решение | Комментарий |
 |---|---:|---|---|
-| `@nestjs/authentication` | 1.1.0 | **взять как кандидата** | Сессии, magic link + код, OIDC, CSRF, API keys; свой `User` и свой store. Наш случай: magic-link code + Telegram OIDC + account linking. |
-| `@nestjs/authorization` | 1.0.0 | **взять как кандидата** | Type-safe policies для API/операторов; entitlement остаётся доменным. |
+| `@nestjs/authentication` | 1.1.0 | **взять (M0-04, DEC-0023)** | Сессии, magic link + код, OIDC, CSRF, API keys; свой `User` и свой store. M0-04 подтвердил magic-link code + Telegram-shaped OIDC + account linking; живой Telegram/provider и реальная почта — M0-06B/M0-05. |
+| `@nestjs/authorization` | 1.0.0 | **взять (M0-04, DEC-0023)** | Type-safe policies для API/операторов; entitlement остаётся доменным. |
 | `@nestjs/outbox` | 1.0.1 | **взять как кандидата** | `add(tx)`, relay, retries, DLQ, inbox, leases/fencing; Drizzle/Postgres. Использовать `OutboxTransport` к BullMQ с `jobId = message id`. |
 | `@nestjs/mail` | 1.0.1 | **взять как кандидата** | Транспорты SMTP/Resend/Postmark/SendGrid/SES; шаблоны; интеграция с outbox. |
 | `@nestjs/webhooks` | 1.0.1 | **не брать для Lava** | Пакет ждёт Standard Webhooks/Stripe-схему; у Lava v3 своя `Lava-Signature` (HMAC-SHA256, `t`/`v1`) и `Lava-Event-Id`, но не Standard Webhooks headers/подпись. Lava webhook делаем тонким endpoint + outbox. |
@@ -213,7 +213,7 @@
 
 ## 7. Evaluate в M0 (spike/decision packages)
 
-1. `@nestjs/authentication`: User без email (Telegram-only), magic link + код, Telegram OIDC `id` vs `sub`, account linking, CSRF/trusted origins, Drizzle store contract, cookie domain (`__Host-sid`).
+1. `@nestjs/authentication`: **M0-04 пройден (DEC-0023)** — User без email (Telegram-only), magic link + код, Telegram-shaped OIDC `id` vs `sub`, account linking, CSRF/trusted origins, Drizzle store contract, `__Host-sid`; живой Telegram/provider — M0-06B.
 2. `@nestjs/outbox`: Drizzle/Postgres 18.7, миграции, `OutboxTransport` → BullMQ с `jobId`, DLQ/лаг, inbox prune, поведение при отказе Valkey.
 3. `@nestjs/mail`: Resend transport, шаблоны, доставляемость, интеграция с outbox.
 4. `@nestjs/drizzle` 0.0.2 vs тонкий провайдер.
@@ -221,7 +221,7 @@
 6. `@nestjs/resilience`: только read-only вызовы; не ломает ли unknown-политику.
 7. `@nestjs/workflows`: нужен ли для trial/команд или это лишний оркестратор.
 8. `@nestjs/observe`: стоит ли ждать 1.0 и не менять ли Pino/Sentry/OTel.
-9. Fallback auth: проверить только если Nest auth не подойдёт; Better Auth — кандидат, но обязан пройти тот же набор сценариев (Telegram-only, linking, CSRF, code); иначе M1 блокируется/владелец принимает риск. Не тащить две системы.
+9. Fallback auth: **не требуется** — M0-04 принял официальные пакеты (DEC-0023). Better Auth остаётся не выбранным; вторую auth-систему не добавляем.
 10. Managed vs VPS: PostgreSQL/Valkey, бюджет, backup/PITR.
 
 | Вопрос | Пакет / владелец |

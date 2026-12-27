@@ -1,6 +1,6 @@
 # DECISIONS — журнал решений mlmvpn
 
-**Статус:** все DEC-0001..DEC-0022 приняты (DEC-0011..DEC-0018 — M0-07, 2026-12-27; DEC-0019 — разделение M0-06, 2026-12-27; DEC-0020 — Lava 1.24/v3, 2026-12-27; DEC-0021 — старт окна CYV, 2026-12-27; DEC-0022 — отмена Lava-подписки при удалении аккаунта, 2026-12-27; остальные — 2026-12-24).
+**Статус:** все DEC-0001..DEC-0023 приняты (DEC-0011..DEC-0018 — M0-07, 2026-12-27; DEC-0019 — разделение M0-06, 2026-12-27; DEC-0020 — Lava 1.24/v3, 2026-12-27; DEC-0021 — старт окна CYV, 2026-12-27; DEC-0022 — отмена Lava-подписки при удалении аккаунта, 2026-12-27; DEC-0023 — auth-пакеты Nest, 2026-12-27; остальные — 2026-12-24).
 **Правило:** файл append-only. Принятое решение не переписывается; его можно заменить новым решением со ссылкой на старое. Владелец принимает бизнес-решения и milestone-гейты; оркестратор фиксирует технические решения в рамках утверждённой политики.
 
 Статусы: `proposed` — предложено, не действует; `accepted` — принято владельцем или оркестратором в рамках делегированной технической политики; `superseded` — заменено новым; `rejected` — отклонено.
@@ -233,3 +233,14 @@
 - **Последствия:** удаление аккаунта затрагивает Lava subscription cancellation; нужен тест на тестовом offer (M0-06B/M3); отмена подписки сама по себе не является возвратом денег. Существующие правила §4.3/§9.2.1 о ручной доплате (backend не отменяет recurring) остаются в силе для активного аккаунта и не применяются к удалению.
 - **Ссылки:** DEC-0012, DEC-0013, baseline §4.4, §4.9, §8.7, §9.3, §16.1, §16.3, §17; M0-13; M3.
 - **Подтверждение:** владелец, чат 2026-12-27: подтвердил отмену активной Lava-подписки при удалении; затем выбрал вариант A — возврат не делается только за начавшийся/использованный период, за будущий не начавшийся действует §4.4.
+
+## DEC-0023 — Auth: принять официальные @nestjs/authentication 1.1.0 и @nestjs/authorization 1.0.0
+
+- **Статус:** accepted
+- **Дата:** 2026-12-27
+- **Контекст:** M0-04 spike проверил официальные пакеты NestJS на нашей identity-модели: magic link + код, Telegram-shaped OIDC, nullable email/Telegram-only, account linking, CSRF/trusted origins, Drizzle store contract и authorization policy. Store contract: 18/18; полный suite: 112/112; CI success; независимый review — APPROVE. Fallback (Better Auth) не потребовался.
+- **Решение:** принять `@nestjs/authentication` 1.1.0 и `@nestjs/authorization` 1.0.0. Матрица DEC-0018 остаётся: включены magic link/код, Telegram OIDC (`openid profile`), сессии, CSRF/trusted origins и policy; password, 2FA/TOTP, passkey, API keys, refresh tokens, SMS и другие соцсети отключены. `User` имеет nullable `verifiedLoginEmail`; Telegram identity хранит `sub` и числовой `id` раздельно; слияние по email запрещено, linking только явный (`link=true`). Drizzle store реализует sessions, magicLinks, magicLinkCodes и oidcStates; код использует официальный пакет и его контрактный suite.
+- **Границы:** реальные Telegram-креды/provider, discovery/JWKS и token flow не проверены — это M0-06B; реальная доставка email — M0-05; throttle/rate limit — M1 по DEC-0018; перенос `enableCsrfProtection`/env vars, подключение auth в AppModule, reverse linking email к Telegram-only, account deletion/status checks, race hardening и production cookie/domain — M1/M6. Эти ограничения не блокируют M0-04 как spike. Fallback не выбираем; вторую auth-систему не добавляем.
+- **Последствия:** M1 строит production auth поверх принятых пакетов и текущего `AuthSpikeModule`; `AuthMailSink` — spike-only заглушка, заменяется mail/outbox. `BUILD_VS_BUY.md` переводит auth-пакеты из кандидатов в принятые.
+- **Ссылки:** M0-04, DEC-0003, DEC-0017, DEC-0018, `docs/BUILD_VS_BUY.md §2/§3/§7`, PR #24, CI run 52110454734.
+- **Подтверждение:** spike evidence и независимый review m0-04-review (APPROVE); техническое решение в рамках делегированной политики DEC-0003.
