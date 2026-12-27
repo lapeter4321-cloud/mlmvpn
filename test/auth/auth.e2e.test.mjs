@@ -5,6 +5,7 @@ import { URL, URLSearchParams } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from '@jest/globals';
 import request from 'supertest';
 import { DatabaseService } from '../../dist/db/database.service.js';
+import { ReferralRepository } from '../../dist/referrals/referrals.repository.js';
 import { UsersRepository } from '../../dist/users/users.repository.js';
 import { createAuthTestApp } from './helpers/app.mjs';
 import { CookieJar } from './helpers/cookies.mjs';
@@ -25,6 +26,7 @@ describe('M1-02 auth: official Nest authentication/authorization in AppModule', 
   let mailbox;
   let dbService;
   let usersRepository;
+  let referralsRepository;
 
   beforeAll(async () => {
     database = await startAuthDatabase();
@@ -40,6 +42,7 @@ describe('M1-02 auth: official Nest authentication/authorization in AppModule', 
     mailbox = authApp.mailbox;
     dbService = authApp.app.get(DatabaseService);
     usersRepository = authApp.app.get(UsersRepository);
+    referralsRepository = authApp.app.get(ReferralRepository);
   }, 180_000);
 
   afterAll(async () => {
@@ -434,6 +437,70 @@ describe('M1-02 auth: official Nest authentication/authorization in AppModule', 
     expect(outbox.rowCount).toBe(1);
     expect(outbox.rows[0].payload).toMatchObject({ userId: user.id });
     expect(Number.isNaN(Date.parse(outbox.rows[0].payload.deletedAt))).toBe(false);
+  });
+
+  test('account deletion removes the referral node and makes direct referrals roots', async () => {
+    const jar = new CookieJar();
+    await loginWithMagicLink(jar, 'referral-delete-parent@example.test');
+    const parent = await me(jar);
+    const childOne = await usersRepository.createEmailUser(
+      'referral-delete-child-one@example.test',
+    );
+    const childTwo = await usersRepository.createEmailUser(
+      'referral-delete-child-two@example.test',
+    );
+    const grandchild = await usersRepository.createEmailUser(
+      'referral-delete-grandchild@example.test',
+    );
+    await referralsRepository.setParent(childOne.id, parent.id);
+    await referralsRepository.setParent(childTwo.id, parent.id);
+    await referralsRepository.setParent(grandchild.id, childOne.id);
+
+    const deleted = await del('/auth/account', jar);
+    expect(deleted.status).toBe(204);
+
+    const edges = await dbService.pool.query(
+      `SELECT account_id, parent_id
+         FROM referral_edges
+        WHERE account_id = ANY($1::uuid[])
+        ORDER BY account_id`,
+      [[parent.id, childOne.id, childTwo.id, grandchild.id]],
+    );
+    expect(edges.rows).toHaveLength(3);
+    expect(edges.rows.map((row) => row.account_id)).not.toContain(parent.id);
+    const byAccount = new Map(
+      edges.rows.map((row) => [row.account_id, row.parent_id]),
+    );
+    expect(byAccount.get(childOne.id)).toBeNull();
+    expect(byAccount.get(childTwo.id)).toBeNull();
+    expect(byAccount.get(grandchild.id)).toBe(childOne.id);
+
+    const history = await dbService.pool.query(
+      `SELECT account_id, action, previous_parent_id, new_parent_id
+         FROM referral_history
+        WHERE account_id = ANY($1::uuid[])
+          AND action IN ('account_deleted', 'detach')
+        ORDER BY created_at, action`,
+      [[parent.id, childOne.id, childTwo.id, grandchild.id]],
+    );
+    const historyByAccount = new Map(
+      history.rows.map((row) => [row.account_id, row]),
+    );
+    expect(historyByAccount.get(parent.id)).toMatchObject({
+      action: 'account_deleted',
+      new_parent_id: null,
+    });
+    expect(historyByAccount.get(childOne.id)).toMatchObject({
+      action: 'detach',
+      previous_parent_id: parent.id,
+      new_parent_id: null,
+    });
+    expect(historyByAccount.get(childTwo.id)).toMatchObject({
+      action: 'detach',
+      previous_parent_id: parent.id,
+      new_parent_id: null,
+    });
+    expect(historyByAccount.get(grandchild.id)).toBeUndefined();
   });
 
   test('concurrent explicit Telegram link cannot attach to an account deleted mid-link', async () => {

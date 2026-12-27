@@ -7,6 +7,7 @@ import {
   ACCOUNT_DELETED_TOPIC,
   accountDeletedSchema,
 } from '../reliability/account-deletion.types.js';
+import { ReferralRepository } from '../referrals/referrals.repository.js';
 import { externalIdentities, users } from '../users/schema.js';
 
 @Injectable()
@@ -16,6 +17,7 @@ export class AccountDeletionService {
   constructor(
     private readonly database: DatabaseService,
     private readonly outbox: Outbox,
+    private readonly referrals: ReferralRepository,
     private readonly signInService: SignInService,
   ) {}
 
@@ -42,6 +44,7 @@ export class AccountDeletionService {
       await tx
         .delete(externalIdentities)
         .where(eq(externalIdentities.userId, userId));
+      await this.referrals.removeAccountInTransaction(tx, userId);
       await this.outbox.add(tx, {
         topic: ACCOUNT_DELETED_TOPIC,
         payload,

@@ -1,0 +1,71 @@
+import { sql } from 'drizzle-orm';
+import {
+  check,
+  index,
+  pgTable,
+  text,
+  timestamp,
+  uuid,
+} from 'drizzle-orm/pg-core';
+import { users } from '../users/schema.js';
+
+const createdAt = () =>
+  timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
+
+/**
+ * Current referral forest. A row without a parent is an explicit root; an
+ * account without a row is also a root until it first participates. The
+ * primary key enforces at most one current parent per account.
+ */
+export const referralEdges = pgTable(
+  'referral_edges',
+  {
+    accountId: uuid('account_id')
+      .primaryKey()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    parentId: uuid('parent_id').references(() => users.id, {
+      onDelete: 'restrict',
+    }),
+    createdAt: createdAt(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index('referral_edges_parent_id_idx').on(table.parentId),
+    check(
+      'referral_edges_not_self',
+      sql`${table.accountId} <> ${table.parentId}`,
+    ),
+  ],
+);
+
+/**
+ * Append-only referral audit. Account IDs are internal identifiers; personal
+ * data is not stored here, so history survives account deletion anonymized.
+ */
+export const referralHistory = pgTable(
+  'referral_history',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    accountId: uuid('account_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    previousParentId: uuid('previous_parent_id').references(() => users.id, {
+      onDelete: 'restrict',
+    }),
+    newParentId: uuid('new_parent_id').references(() => users.id, {
+      onDelete: 'restrict',
+    }),
+    action: text('action', {
+      enum: ['attach', 'reparent', 'detach', 'account_deleted'],
+    }).notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index('referral_history_account_id_idx').on(table.accountId),
+    index('referral_history_created_at_idx').on(table.createdAt),
+  ],
+);
