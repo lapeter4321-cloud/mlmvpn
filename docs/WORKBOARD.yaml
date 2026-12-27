@@ -30,6 +30,7 @@ milestones:
   - M0-04/M0-05 не оставили незакрытых критических unknown.
   - 'M0-11: baseline Lava 1.24.0 / Webhooks v3 обновлён; старт CYV-окна — с момента предоставления доступа.'
   - 'M0-12: baseline согласован с DEC-0011/12/13 (30 дней; active/deleted; удаление реферального узла).'
+  - 'M0-13: DEC-0022 отражён в baseline (отмена активной Lava-подписки при удалении аккаунта).'
 - id: M1
   title: Accounts and authentication
   status: planned
@@ -65,6 +66,8 @@ milestones:
   - Refund/chargeback и идемпотентность по paymentIntentId/renewal id; неизвестный результат не повторяется слепо.
   - 'Lava test-mode E2E: payment, webhook v3, recurring, ручное продление, failed renewal, reconciliation.'
   - Staging smoke и приёмка владельца.
+  - 'Удаление аккаунта: автоматическая отмена активной Lava-подписки; начавшийся/использованный период не возвращается, будущий
+    не начавшийся — по §4.4.'
 - id: M4
   title: CYV and entitlement
   status: planned
@@ -1142,8 +1145,8 @@ packages:
   - 'Baseline aligned with DEC-0012/0013: only active/deleted; no blocked/deactivated/logical delete; deletion by user, no
     manual operator; node removed; direct referrals become roots; financial/audit retained anonymized; re-registration creates
     separate account.'
-  - 'Open issue recorded in §16.1/§16.3 п.10: whether to cancel an active Lava recurring subscription on account deletion
-    (DEC-0012/13 do not define it); must be decided before deletion implementation/M3.'
+  - Open issue about active Lava recurring subscription on deletion was recorded in §16.1/§16.3 п.10 and is now resolved by
+    DEC-0022 (M0-13).
   - 'Review: APPROVE by m0-12-review after minor fixes; PR #19 merged as 6d2db29.'
   - No new business rules beyond accepted decisions; no secrets; CI success.
   risk: изменения затрагивают бизнес-разделы baseline; легко случайно расширить правила сверх принятых DEC
@@ -1199,3 +1202,68 @@ packages:
     head_sha: 78b992b0742dbe493182bfdba7af151d174bd69b
     approved_sha: 78b992b0742dbe493182bfdba7af151d174bd69b
     ci_run: GitHub Actions run 52103121976 (verify/integration/compose success) on 78b992b
+- id: M0-13
+  milestone: M0
+  title: 'Baseline update: Lava subscription cancellation on account deletion'
+  type: foundation
+  status: in_progress
+  depends_on:
+  - M0-12
+  owner: orchestrator
+  goal: 'Отразить DEC-0022 в baseline: при удалении аккаунта автоматически отменять активную Lava-подписку; возврат по §4.4
+    (начавшийся период не возвращается, будущий не начавшийся — полный возврат до начала).'
+  inputs:
+  - DEC-0022, DEC-0012, DEC-0013
+  - docs/ARCHITECTURE_BASELINE.md
+  - M0-12
+  scope_in:
+  - baseline §4.3, §4.4, §4.9, §6.5, §8.7, §8.8, §9.2.1, §9.3, §16.1, §16.3, §17, header
+  - 'M3 exit criteria: отмена Lava-подписки при удалении аккаунта'
+  scope_out:
+  - код реализации удаления
+  - живые вызовы Lava
+  - новые бизнес-правила сверх DEC-0022
+  deliverables:
+  - baseline, согласованный с DEC-0022
+  - обновлённые M0-12 evidence и M3 exit criteria
+  acceptance:
+  - 'Baseline: при удалении аккаунта активная Lava recurring-подписка автоматически отменяется через DELETE /api/v2/subscriptions/{id};
+    начавшийся/использованный период не возвращается, будущий не начавшийся — по §4.4 (полный возврат до начала).'
+  - Отмена подтверждается API/webhook; unknown/error создаёт incident и reconciliation/повтор; удаление остаётся терминальным.
+  - Открытый пункт §16.1/§16.3 закрыт DEC-0022; M0-12 evidence обновлён.
+  - Бизнес-правила §4.3/§9.2.1 для активного аккаунта не изменены.
+  - Review и CI пройдены.
+  tests:
+  - grep baseline на DEC-0022/удаление/отмена Lava
+  - pnpm board:validate, status:generate, board:check
+  evidence: []
+  risk: отмена подписки зависит от фактического Lava API/webhook; live-проверка в M0-06B/M3
+  write_scope:
+  - docs/ARCHITECTURE_BASELINE.md
+  - docs/DECISIONS.md
+  - docs/WORKBOARD.yaml
+  - docs/STATUS.md
+  critical: true
+  blocked_reason: null
+  history:
+  - from: backlog
+    to: ready
+    at: '2026-12-27'
+    by: owner
+    reason: owner confirmed cancellation of active Lava subscription on account deletion
+    ref: owner chat 2026-12-27
+  - from: ready
+    to: in_progress
+    at: '2026-12-27'
+    by: orchestrator
+    reason: started DEC-0022 baseline update
+    ref: M0-13
+  human_gate: false
+  review:
+    required: true
+    reviewer: null
+    verdict: null
+    base_sha: null
+    head_sha: null
+    approved_sha: null
+    ci_run: null
