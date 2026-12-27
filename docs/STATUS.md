@@ -15,12 +15,12 @@
 | backlog | 1 |
 | blocked | 1 |
 | ready | 0 |
-| in_progress | 1 |
+| in_progress | 0 |
 | in_review | 0 |
 | changes_requested | 0 |
 | approved | 0 |
 | merged | 0 |
-| done | 16 |
+| done | 17 |
 | Итого | 19 |
 
 ## Пакеты
@@ -44,12 +44,12 @@
 | M1-01 | M1 | User and account model: email fields, status, identities | done | M0-04, M0-07 | APPROVE |
 | M1-02 | M1 | Auth production wiring: magic link/code, sessions, CSRF, mail | done | M1-01, M0-05, M0-10 | APPROVE |
 | M1-03 | M1 | Telegram OIDC and explicit account linking | done | M1-02 | APPROVE |
-| M1-04 | M1 | Account deletion, session revocation and identity release | in_progress | M1-01, M1-03, M0-13 | — |
+| M1-04 | M1 | Account deletion, session revocation and identity release | done | M1-01, M1-03, M0-13 | APPROVE |
 | M1-05 | M1 | Rate limiting, auth hardening and local staging smoke | backlog | M1-02, M1-03, M1-04 | — |
 
 ## В работе (in_progress)
 
-- M1-04 — Account deletion, session revocation and identity release (owner: orchestrator; с 2026-12-27)
+- нет
 
 ## На ревью (in_review)
 
@@ -61,4 +61,4 @@
 
 ## Следующие eligible пакеты
 
-- нет
+- M1-05 — Rate limiting, auth hardening and local staging smoke (backlog; зависимости выполнены)
