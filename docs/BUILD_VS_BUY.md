@@ -167,9 +167,9 @@
 | Audit log | писать сами | append-only audit table | Доменный/финансовый аудит; не admin-панель |
 | Analytics | писать SQL-агрегаты | Postgres views; BI-платформа позже при необходимости | Не строить BI/admin-панель |
 | Backups | брать | managed PITR или pgBackRest | Проверять restore, не только backup |
-| Deploy | брать | Docker + managed/Paas/VPS | Не строить deployment platform |
-| Reverse proxy/TLS | брать | Caddy/Traefik/платформа | Не писать TLS |
-| Secrets | брать | CI/secret manager | Production-секреты не на dev-машине |
+| Deploy | брать | Docker Compose локально; managed/PaaS/VPS позже | M0-10 local staging (DEC-0025); внешний провайдер ещё не выбран |
+| Reverse proxy/TLS | брать | Caddy 2.11.9 (локальный staging); production — платформа/Caddy | M0-10 local internal CA; публичный TLS — M0-06B/M6 |
+| Secrets | брать | CI/secret manager; локальный staging — owner-only файл вне репо | Production-секреты не на dev-машине; DEC-0025 — локальное исключение |
 | K8s | не сейчас | Docker/Compose + managed | Преждевременно для 10k |
 
 ### 4.7 Frontend (уже утверждённый стек)

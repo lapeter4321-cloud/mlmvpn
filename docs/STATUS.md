@@ -15,12 +15,12 @@
 | backlog | 0 |
 | blocked | 1 |
 | ready | 0 |
-| in_progress | 1 |
+| in_progress | 0 |
 | in_review | 0 |
 | changes_requested | 0 |
 | approved | 0 |
 | merged | 0 |
-| done | 12 |
+| done | 13 |
 | Итого | 14 |
 
 ## Пакеты
@@ -37,14 +37,14 @@
 | M0-06B | M0 | External contract live access validation | blocked | M0-06A | — |
 | M0-07 | M0 | P0 product and NFR decisions | done | M0-00 | — |
 | M0-08 | M0 | Workboard automation and STATUS | done | M0-01 | APPROVE |
-| M0-10 | M0 | Staging, secrets and deployment skeleton | in_progress | M0-02, M0-07 | — |
+| M0-10 | M0 | Staging, secrets and deployment skeleton | done | M0-02, M0-07 | APPROVE |
 | M0-11 | M0 | Lava 1.24 baseline alignment and access timing | done | M0-06A | APPROVE |
 | M0-12 | M0 | Baseline reconciliation with DEC-0011/12/13 | done | M0-11 | APPROVE |
 | M0-13 | M0 | Baseline update: Lava subscription cancellation on account deletion | done | M0-12 | APPROVE |
 
 ## В работе (in_progress)
 
-- M0-10 — Staging, secrets and deployment skeleton (owner: orchestrator; с 2026-12-27)
+- нет
 
 ## На ревью (in_review)
 
@@ -52,7 +52,7 @@
 
 ## Заблокировано (blocked)
 
-- M0-06B — External contract live access validation (причина: Ожидает: владелец предоставит CYV-доступ, когда он реально понадобится (2-месячное окно начнётся с момента предоставления); тестовый аккаунт/оффер Lava; Telegram-бот/HTTPS; домен/DNS Resend.)
+- M0-06B — External contract live access validation (причина: Ожидает: владелец предоставит CYV-доступ, когда он реально понадобится (2-месячное окно начнётся с момента предоставления); тестовый аккаунт/оффер Lava; Telegram-бот/HTTPS; домен/DNS Resend; публичный HTTPS staging для внешних callback'ов (локальный M0-10 staging для этого не подходит).)
 
 ## Следующие eligible пакеты
 
