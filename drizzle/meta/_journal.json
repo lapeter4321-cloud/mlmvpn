@@ -36,6 +36,13 @@
       "when": 1798399639071,
       "tag": "0004_referral_forest",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798402797140,
+      "tag": "0005_referral_links",
+      "breakpoints": true
     }
   ]
 }

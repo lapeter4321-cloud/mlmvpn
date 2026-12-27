@@ -41,6 +41,19 @@ export const referralEdges = pgTable(
 );
 
 /**
+ * One stable personal referral token per account. The token is the only thing
+ * a public link reveals; the inviter is resolved server-side and must still be
+ * active when the token is used.
+ */
+export const referralLinks = pgTable('referral_links', {
+  accountId: uuid('account_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'restrict' }),
+  token: text('token').notNull().unique(),
+  createdAt: createdAt(),
+});
+
+/**
  * Append-only referral audit. Account IDs are internal identifiers; personal
  * data is not stored here, so history survives account deletion anonymized.
  */
