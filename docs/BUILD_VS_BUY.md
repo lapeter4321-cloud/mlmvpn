@@ -95,7 +95,7 @@
 | User-модель | писать сами | `users`, `external_identities` | `verified_login_email` vs `billing_email`, states, без автослияния |
 | Magic link/код | брать | `@nestjs/authentication` + `@nestjs/mail` | Готовые TTL/одноразовость/защита от перебора |
 | Telegram OIDC | брать + интеграция | `@nestjs/authentication` OIDC + наш resolver | Проверить `id` vs `sub`, создать/привязать пользователя; не legacy widget |
-| Email OTP/ссылки | брать | `@nestjs/mail` + ResendTransport | Провайдер Resend/Postmark/SES; шаблоны и outbox |
+| Email OTP/ссылки | брать | `@nestjs/mail` + ResendTransport | Провайдер Resend/Postmark/SES; magic-link через Mailer напрямую, токен не в outbox (DEC-0027); M0-06B |
 | CSRF | брать | `@nestjs/authentication` + `app.enableCsrfProtection()` | Не писать самостоятельно |
 | Auth surface | ограничить | magic link/код + Telegram OIDC; password/TOTP/passkey/API keys/refresh tokens выключены по умолчанию | Меньше attack surface; включать только отдельным решением |
 | CORS | брать | Nest/Express config | `trustedOrigins`, same-site домены |
