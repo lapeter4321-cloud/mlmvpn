@@ -47,6 +47,10 @@ milestones:
   - Неиспользуемые auth-возможности (password/2FA/passkey/API keys/refresh tokens) отключены или явно обоснованы.
   - Сессии/CSRF/rate limit/хранение в PostgreSQL проверены интеграционными тестами; staging smoke.
   - Критические auth-пакеты прошли единый независимый review и приёмку владельца.
+  owner_accepted_at: '2026-12-27'
+  owner_accepted_by: owner
+  owner_acceptance_ref: 'chat: Принимаю M1'
+  note: Owner accepted M1 on 2026-12-27; transition to M2 pending M2 package-plan acceptance.
 - id: M2
   title: Referral and qualification
   status: planned
@@ -54,9 +58,11 @@ milestones:
   goal: Динамический реферальный лес, история связей, перепривязка без циклов, рекурсивная квалификация и пересчёт.
   exit_criteria:
   - referral_links/edges/history, parent uniqueness, self/cycle checks, reparent и история.
-  - Qualification Engine, пересчёт вверх, причины и история; блокированные узлы обрывают передачу.
+  - Qualification Engine, пересчёт вверх, причины и история; удалённые узлы отсутствуют в графе, прямые рефералы становятся
+    корнями (DEC-0012/0013).
   - Конкурентные тесты, property-based тесты леса, отсутствие циклов.
   - Staging smoke и приёмка владельца.
+  note: Package plan pending owner acceptance; not active.
 - id: M3
   title: Billing and Lava
   status: planned
@@ -2026,3 +2032,214 @@ packages:
     head_sha: ed93d4d521234b952018c8a5a60d15600d2a14c1
     approved_sha: ed93d4d521234b952018c8a5a60d15600d2a14c1
     ci_run: GitHub Actions run 52153912979 (verify/integration/compose success) on ed93d4d
+- id: M2-01
+  milestone: M2
+  title: Referral forest model, history and deletion cleanup
+  type: feature
+  status: backlog
+  depends_on:
+  - M1-04
+  owner: orchestrator
+  goal: Реализовать текущий реферальный лес, историю связей, запрет self/cycle и удаление узла при удалении аккаунта.
+  scope_in:
+  - 'referral_edges: один текущий пригласивший, nullable parent, uniqueness'
+  - 'referral_history: audit привязки/смены/удаления'
+  - self/descendant cycle checks in transaction; reparent moves subtree
+  - account deletion removes node/current edges and makes direct referrals roots
+  - migration, repository, concurrency/property tests
+  scope_out:
+  - referral link issuance/resolution and explicit attach API (M2-02)
+  - qualification engine (M2-03)
+  - actual Lava payments (M3)
+  inputs:
+  - docs/ARCHITECTURE_BASELINE.md §4.7, §4.8, §4.9
+  - docs/DECISIONS.md DEC-0012, DEC-0013, DEC-0018, DEC-0026
+  - M1-04 account deletion implementation
+  deliverables:
+  - referral_edges/referral_history schema, migration, repository
+  - deletion cleanup and cycle/reparent tests
+  acceptance:
+  - У аккаунта не более одного текущего пригласившего; self/descendant назначения отклоняются backend.
+  - Смена пригласившего сохраняет identity/поддерево и пишет историю; циклов нет.
+  - Удаление аккаунта удаляет узел/текущие рёбра, прямые рефералы становятся корнями; история обезличена/сохранена по правилам.
+  - Конкурентные reparent/delete операции не создают цикл или второго parent.
+  tests:
+  - unit/integration referral forest
+  - concurrency and property-based tests
+  evidence: []
+  risk: Конкурентные reparent/delete — критический путь; без транзакционных инвариантов возможен цикл.
+  write_scope:
+  - src/referrals/
+  - src/auth/account-deletion.service.ts
+  - drizzle/
+  - test/referrals/
+  - test/auth/
+  critical: true
+  blocked_reason: null
+  history: []
+  human_gate: false
+  review:
+    required: true
+    reviewer: null
+    verdict: null
+    base_sha: null
+    head_sha: null
+    approved_sha: null
+    ci_run: null
+- id: M2-02
+  milestone: M2
+  title: Referral links and explicit attach/reparent
+  type: feature
+  status: backlog
+  depends_on:
+  - M2-01
+  owner: orchestrator
+  goal: Выдать реферальные ссылки и реализовать явную привязку/смену пригласившего только по подтверждению аккаунта.
+  scope_in:
+  - referral_links issue/resolve; opening a link does not mutate parent
+  - explicit attach/reparent for signed-in account; no auto-link
+  - reparent of existing subtree; unambiguous conflict errors
+  - API/e2e tests for attach/reparent and history
+  scope_out:
+  - Telegram deep-link UX (M5)
+  - qualification engine (M2-03)
+  - removal of current parent without a new inviter (не предусмотрено baseline)
+  inputs:
+  - docs/ARCHITECTURE_BASELINE.md §4.7, §12.3
+  - docs/DECISIONS.md DEC-0012, DEC-0013
+  - M2-01 referral forest
+  deliverables:
+  - referral links and attach/reparent API
+  - e2e tests
+  acceptance:
+  - Открытие ссылки не меняет parent; требуется явное действие аккаунта.
+  - Self/descendant привязка отклоняется; конфликт не создаёт частичную связь.
+  - Новая привязка/смена пишет историю и не переносит платежи/подписки между аккаунтами.
+  tests:
+  - e2e attach/reparent
+  - link-open-no-mutation tests
+  evidence: []
+  risk: Открытие ссылки может ошибочно менять связь; нужен явный use case и audit.
+  write_scope:
+  - src/referrals/
+  - drizzle/
+  - test/referrals/
+  critical: true
+  blocked_reason: null
+  history: []
+  human_gate: false
+  review:
+    required: true
+    reviewer: null
+    verdict: null
+    base_sha: null
+    head_sha: null
+    approved_sha: null
+    ci_run: null
+- id: M2-03
+  milestone: M2
+  title: Qualification engine and history with funding-fact port
+  type: feature
+  status: backlog
+  depends_on:
+  - M2-01
+  owner: orchestrator
+  goal: Реализовать рекурсивную квалификацию (своя оплата или 3 квалифицированных непосредственных реферала), причины и историю;
+    цену оплаты получать через порт.
+  scope_in:
+  - qualification result/history tables; reason/input snapshot/time
+  - recursive upward evaluation only while qualification changes
+  - FundingFactPort for paid-period state; deterministic fixtures in M2
+  - deleted node absent; direct referrals roots
+  scope_out:
+  - actual Lava/payment ledger integration (M3)
+  - real paid periods; M2 uses funding port with test fixtures
+  - entitlement/CYV (M4)
+  inputs:
+  - docs/ARCHITECTURE_BASELINE.md §4.8, §4.9, §12.3
+  - docs/DECISIONS.md DEC-0012, DEC-0013, DEC-0018
+  - M2-01 referral forest
+  deliverables:
+  - qualification engine, history and funding port
+  - deterministic engine tests
+  acceptance:
+  - Q = active paid fact OR at least 3 qualified direct referrals; неквалифицированный промежуточный узел останавливает ветвь.
+  - Пересчёт идёт вверх только пока Q меняется; результат/причина/вход/время сохранены.
+  - Удалённый узел не даёт Q потомкам как intermediate; прямые рефералы корня сохраняют свои основания.
+  - 'M2 не заявляет реальные оплаты: FundingFactPort — явный контракт для M3.'
+  tests:
+  - unit/property qualification cases
+  - history and funding-port fixtures
+  evidence: []
+  risk: Реальные факты оплаты появятся в M3; без явного порта возможна подмена бизнес-истины тестовыми данными.
+  write_scope:
+  - src/referrals/
+  - test/referrals/
+  critical: true
+  blocked_reason: null
+  history: []
+  human_gate: false
+  review:
+    required: true
+    reviewer: null
+    verdict: null
+    base_sha: null
+    head_sha: null
+    approved_sha: null
+    ci_run: null
+- id: M2-04
+  milestone: M2
+  title: Qualification recalculation, concurrency/property tests and staging smoke
+  type: hardening
+  status: backlog
+  depends_on:
+  - M2-02
+  - M2-03
+  - M1-04
+  owner: orchestrator
+  goal: Связать пересчёт квалификации с привязкой/сменой/удалением и funding facts, доказать отсутствие циклов и прогнать
+    M2 на локальном staging.
+  scope_in:
+  - recalculation on reparent and account deletion
+  - FundingFactPort change hooks with deterministic fixtures
+  - concurrency/property-based forest and qualification tests
+  - local staging smoke M2
+  scope_out:
+  - real payment events/ledger (M3)
+  - production deploy (M8)
+  inputs:
+  - docs/ARCHITECTURE_BASELINE.md §4.7, §4.8, §4.9
+  - docs/DECISIONS.md DEC-0012, DEC-0013
+  - M2-01..M2-03
+  - docs/RUNBOOK.md §2.1
+  deliverables:
+  - recalculation integration
+  - property/concurrency tests
+  - local staging smoke evidence
+  acceptance:
+  - Смена пригласившего пересчитывает прежнюю и новую ветви; удаление удаляет узел и пересчитывает затронутых.
+  - Property-based/concurrency tests не находят циклов/второго parent/потерянных поддеревьев.
+  - Local staging smoke M2 пройден; реальные оплаты/Lava явно остаются M3.
+  tests:
+  - property-based and concurrency tests
+  - local staging smoke
+  evidence: []
+  risk: M2 зависит от funding port вместо реальной оплаты; фактическая интеграция M3 позже.
+  write_scope:
+  - src/referrals/
+  - src/auth/account-deletion.service.ts
+  - test/referrals/
+  - test/auth/
+  - scripts/staging/
+  critical: true
+  blocked_reason: null
+  history: []
+  human_gate: false
+  review:
+    required: true
+    reviewer: null
+    verdict: null
+    base_sha: null
+    head_sha: null
+    approved_sha: null
+    ci_run: null
