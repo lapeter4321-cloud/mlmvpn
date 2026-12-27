@@ -1555,9 +1555,9 @@ packages:
     ci_run: GitHub Actions run 52129652492 (verify/integration/compose success) on ec5503d
 - id: M1-02
   milestone: M1
-  title: 'Auth production wiring: magic link/code, sessions, CSRF, mail/outbox'
+  title: 'Auth production wiring: magic link/code, sessions, CSRF, mail'
   type: feature
-  status: backlog
+  status: in_progress
   depends_on:
   - M1-01
   - M0-05
@@ -1568,33 +1568,36 @@ packages:
   scope_in:
   - AppModule/auth module wiring, env schema, trusted origins, CSRF bootstrap, cookie config
   - magic link/code и sessions через @nestjs/authentication
-  - AuthMailSink заменяется на outbox/mail handler; ResendTransport
+  - AuthMailSink удаляется; magic-link письмо идёт через @nestjs/mail Mailer + ResendTransport (InMemoryMailTransport в тестах)
   - auth e2e, session store contract, локальный staging smoke
   scope_out:
   - Telegram OIDC linking (M1-03)
   - account deletion (M1-04)
   - rate limit/hardening (M1-05)
   - живые Telegram/Resend/публичный staging (M0-06B)
+  - общий outbox-путь не-authentication уведомлений (M5)
   inputs:
   - docs/ARCHITECTURE_BASELINE.md §4.9, §12.3, §16.4
   - docs/DECISIONS.md DEC-0018, DEC-0023, DEC-0024, DEC-0025, DEC-0026
   - M0-04 auth spike and M0-05 reliability spike
   - docs/RUNBOOK.md §2.1, §4
+  - DEC-0027
   deliverables:
-  - production AuthModule wiring, env schema and CSRF bootstrap
-  - magic-link/code + session flow through outbox/mail
-  - e2e and local staging smoke
+  - production AuthModule/MailModule wiring, env schema and CSRF bootstrap
+  - magic-link/code + session flow with AuthMailSink removed
+  - e2e with InMemoryMailTransport and local staging smoke
   acceptance:
   - Magic link/код, сессии, cookie __Host-sid, CSRF и trusted origins работают в основном API.
-  - AuthMailSink больше не используется в production path; письмо идёт через outbox и ResendTransport (локальный mock).
-  - Env validation и production guard не пропускают запуск с неполной конфигурацией.
+  - AuthMailSink удалён из production path; magic link отправляется через Mailer + ResendTransport, сырой токен не попадает
+    в outbox/логи.
+  - OIDC и auth env validation не пропускают запуск с неполной конфигурацией; health/echo остаются публичными.
   - M1-01 поля не смешиваются; аккаунт без email/Telegram работает по правилам M1-01.
   tests:
-  - e2e auth/CSRF/session store contract
-  - outbox/mail integration test
+  - e2e auth/CSRF/session store contract (InMemoryMailTransport)
+  - health/echo regression with global auth and CSRF
   - local staging smoke
   evidence: []
-  risk: Интеграция auth/outbox/mail затрагивает AppModule и env; секреты и cookie-конфиг требуют review.
+  risk: Интеграция auth/mail затрагивает AppModule, env и публичные health/echo; токены не должны попадать в outbox/логи.
   write_scope:
   - src/auth/
   - src/users/
@@ -1607,9 +1610,25 @@ packages:
   - test/auth/
   - test/notifications/
   - .env.example
+  - src/health/
+  - src/echo/
+  - test/helpers/
+  - test/echo.e2e.test.mjs
   critical: true
   blocked_reason: null
-  history: []
+  history:
+  - from: backlog
+    to: ready
+    at: '2026-12-27'
+    by: owner
+    reason: owner directed continuation of M1
+    ref: 'owner chat: делай дальше'
+  - from: ready
+    to: in_progress
+    at: '2026-12-27'
+    by: orchestrator
+    reason: started auth production wiring; direct Mailer path per DEC-0027
+    ref: DEC-0027
   human_gate: false
   review:
     required: true
