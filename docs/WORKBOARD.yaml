@@ -1206,7 +1206,7 @@ packages:
   milestone: M0
   title: 'Baseline update: Lava subscription cancellation on account deletion'
   type: foundation
-  status: in_progress
+  status: done
   depends_on:
   - M0-12
   owner: orchestrator
@@ -1236,7 +1236,14 @@ packages:
   tests:
   - grep baseline на DEC-0022/удаление/отмена Lava
   - pnpm board:validate, status:generate, board:check
-  evidence: []
+  evidence:
+  - 'DEC-0022: on account deletion automatically cancel the active Lava subscription via DELETE /api/v2/subscriptions/{id};
+    confirm via API/webhook; error/unknown -> incident/reconciliation; deletion remains terminal.'
+  - 'Owner chose option A for refunds: started/used paid period is not refunded; future unpaid-but-not-started period is refundable
+    under §4.4/§17 (full refund before start).'
+  - Baseline §4.4, §4.9, §8.8, §9.3, §16.3, §17 updated; M0-12 evidence and M3 exit criteria updated; open question removed.
+  - 'Review: APPROVE by m0-13-review after refund clarification; PR #21 merged as 69b02e6.'
+  - Live Lava cancellation/refund verification and race with planned renewal remain for M0-06B/M3; no secrets; CI success.
   risk: отмена подписки зависит от фактического Lava API/webhook; live-проверка в M0-06B/M3
   write_scope:
   - docs/ARCHITECTURE_BASELINE.md
@@ -1258,12 +1265,36 @@ packages:
     by: orchestrator
     reason: started DEC-0022 baseline update
     ref: M0-13
+  - from: in_progress
+    to: in_review
+    at: '2026-12-27'
+    by: orchestrator
+    reason: DEC-0022 baseline update ready for review
+    ref: 2bc0c7e12e9990a9fa451642c7c3503d4c5324ca
+  - from: in_review
+    to: approved
+    at: '2026-12-27'
+    by: m0-13-review
+    reason: APPROVE after refund clarification (owner chose A)
+    ref: 2bc0c7e12e9990a9fa451642c7c3503d4c5324ca
+  - from: approved
+    to: merged
+    at: '2026-12-27'
+    by: orchestrator
+    reason: 'PR #21 merged'
+    ref: 69b02e64538422e31dec41e34e50c75805ef1852
+  - from: merged
+    to: done
+    at: '2026-12-27'
+    by: orchestrator
+    reason: M0-13 baseline update closed
+    ref: 69b02e64538422e31dec41e34e50c75805ef1852
   human_gate: false
   review:
     required: true
-    reviewer: null
-    verdict: null
-    base_sha: null
-    head_sha: null
-    approved_sha: null
-    ci_run: null
+    reviewer: m0-13-review
+    verdict: APPROVE
+    base_sha: 5f7c3b273661660345e90c33ca1a3afddb207110
+    head_sha: 2bc0c7e12e9990a9fa451642c7c3503d4c5324ca
+    approved_sha: 2bc0c7e12e9990a9fa451642c7c3503d4c5324ca
+    ci_run: GitHub Actions run 52106189748 (verify/integration/compose success) on 2bc0c7e
