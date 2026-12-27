@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { setTimeout } from 'node:timers';
 import { URL, URLSearchParams } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from '@jest/globals';
 import request from 'supertest';
@@ -427,6 +428,51 @@ describe('M1-02 auth: official Nest authentication/authorization in AppModule', 
     expect(outbox.rowCount).toBe(1);
     expect(outbox.rows[0].payload).toMatchObject({ userId: user.id });
     expect(Number.isNaN(Date.parse(outbox.rows[0].payload.deletedAt))).toBe(false);
+  });
+
+  test('concurrent explicit Telegram link cannot attach to an account deleted mid-link', async () => {
+    const jar = new CookieJar();
+    await loginWithMagicLink(jar, 'link-delete-race@example.test');
+    const user = await me(jar);
+    oidc.setProfile({ sub: 'tg-link-delete-race', id: 1000000009 });
+
+    try {
+      await dbService.pool.query(`
+        CREATE OR REPLACE FUNCTION slow_telegram_link_insert() RETURNS trigger AS $$
+        BEGIN
+          IF NEW.provider = 'telegram' THEN
+            PERFORM pg_sleep(2);
+          END IF;
+          RETURN NEW;
+        END;
+        $$ LANGUAGE plpgsql;
+        DROP TRIGGER IF EXISTS slow_telegram_link_insert ON external_identities;
+        CREATE TRIGGER slow_telegram_link_insert
+          BEFORE INSERT ON external_identities
+          FOR EACH ROW EXECUTE FUNCTION slow_telegram_link_insert();
+      `);
+
+      const linking = startOidcLogin(jar, { link: true }).then(
+        () => null,
+        (error) => error,
+      );
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const deleted = await del('/auth/account', jar);
+      expect(deleted.status).toBe(204);
+      await linking;
+
+      expect(
+        await usersRepository.findIdentity('telegram', 'tg-link-delete-race'),
+      ).toBeNull();
+      expect(await usersRepository.findById(user.id)).toMatchObject({
+        status: 'deleted',
+      });
+    } finally {
+      await dbService.pool.query(`
+        DROP TRIGGER IF EXISTS slow_telegram_link_insert ON external_identities;
+        DROP FUNCTION IF EXISTS slow_telegram_link_insert();
+      `);
+    }
   });
 
   test('deleted email can register as a separate new account, not the old one', async () => {
