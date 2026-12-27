@@ -1,6 +1,6 @@
 # DECISIONS — журнал решений mlmvpn
 
-**Статус:** все DEC-0001..DEC-0023 приняты (DEC-0011..DEC-0018 — M0-07, 2026-12-27; DEC-0019 — разделение M0-06, 2026-12-27; DEC-0020 — Lava 1.24/v3, 2026-12-27; DEC-0021 — старт окна CYV, 2026-12-27; DEC-0022 — отмена Lava-подписки при удалении аккаунта, 2026-12-27; DEC-0023 — auth-пакеты Nest, 2026-12-27; остальные — 2026-12-24).
+**Статус:** все DEC-0001..DEC-0024 приняты (DEC-0011..DEC-0018 — M0-07, 2026-12-27; DEC-0019 — разделение M0-06, 2026-12-27; DEC-0020 — Lava 1.24/v3, 2026-12-27; DEC-0021 — старт окна CYV, 2026-12-27; DEC-0022 — отмена Lava-подписки при удалении аккаунта, 2026-12-27; DEC-0023 — auth-пакеты Nest, 2026-12-27; DEC-0024 — outbox/mail/BullMQ, 2026-12-27; остальные — 2026-12-24).
 **Правило:** файл append-only. Принятое решение не переписывается; его можно заменить новым решением со ссылкой на старое. Владелец принимает бизнес-решения и milestone-гейты; оркестратор фиксирует технические решения в рамках утверждённой политики.
 
 Статусы: `proposed` — предложено, не действует; `accepted` — принято владельцем или оркестратором в рамках делегированной технической политики; `superseded` — заменено новым; `rejected` — отклонено.
@@ -244,3 +244,14 @@
 - **Последствия:** M1 строит production auth поверх принятых пакетов и текущего `AuthSpikeModule`; `AuthMailSink` — spike-only заглушка, заменяется mail/outbox. `BUILD_VS_BUY.md` переводит auth-пакеты из кандидатов в принятые.
 - **Ссылки:** M0-04, DEC-0003, DEC-0017, DEC-0018, `docs/BUILD_VS_BUY.md §2/§3/§7`, PR #24, CI run 52110454734.
 - **Подтверждение:** spike evidence и независимый review m0-04-review (APPROVE); техническое решение в рамках делегированной политики DEC-0003.
+
+## DEC-0024 — Reliability: принять @nestjs/outbox 1.0.1, @nestjs/mail 1.0.1 и BullMQ/Valkey транспорт
+
+- **Статус:** accepted
+- **Дата:** 2026-12-27
+- **Контекст:** M0-05 spike проверил официальные `@nestjs/outbox` и `@nestjs/mail` на Drizzle/PostgreSQL 18.7, BullMQ 6.9.1 + Valkey 9.2.x, с `OutboxTransport` в BullMQ и loopback-моком Resend. Store/inbox contract: 28/28; reliability e2e: 9/9; полный suite: 149/149; CI success; независимый review — APPROVE. Fallback не потребовался.
+- **Решение:** принять `@nestjs/outbox` 1.0.1 (PostgresOutboxStore через `fromDrizzle`, отдельная схема `nest_outbox`, inbox/leases/DLQ) и `@nestjs/mail` 1.0.1 (ResendTransport) в дополнение к уже принятым BullMQ 6.9.1 + Valkey 9.2.x. Доменный факт и outbox-сообщение коммитятся одной транзакцией; relay публикует сообщение в BullMQ через собственный `OutboxTransport` с `jobId = message.id`; BullMQ-consumer пишет бизнес-эффект и inbox-запись в одной транзакции (`OutboxInbox.processInTransaction`) и дополнительно защищён уникальным `reliability_effects.message_id`. Mail идёт через локальный outbox-обработчик с `ResendTransport`, `idempotencyKey = message.id`, `retry: false`; permanent `MailError` сразу переводит сообщение в DLQ. Retention sweeper периодически чистит inbox и обработанные dead letters. Fallback (самописный outbox/Resend SDK) не выбираем.
+- **Границы:** реальный Resend-домен/письмо не проверены — M0-06B; Valkey-отказ проверен через loopback TCP-прокси, а не убийство контейнера; потеря уже принятой BullMQ-задачи при отказе/восстановлении Valkey (AOF/персистентность) — M0-06B/M6. Production-подключение в AppModule/worker, env-схема, `npx @nestjs/outbox migrate`/CI status, rate limit, BullMQ retention/replay, outage-tolerant metrics и IPv6 URL — M1/M6. `ReliabilitySpikeModule` остаётся standalone; `AuthMailSink` заменяется на mail/outbox в M1. Эти ограничения не блокируют M0-05 как spike.
+- **Последствия:** M1/M3/M5 используют принятые outbox/mail пакеты и BullMQ-транспорт; события и письма не публикуются напрямую из бизнес-кода. `BUILD_VS_BUY.md` переводит outbox/inbox и email из кандидатов в принятые; `@nestjs/webhooks` для Lava остаётся не принят.
+- **Ссылки:** M0-05, DEC-0002, DEC-0003, DEC-0010, DEC-0023, `docs/BUILD_VS_BUY.md §2/§3/§7`, PR #28, CI run 52117852138.
+- **Подтверждение:** spike evidence и независимый review m0-05-review (APPROVE на head c17239d); техническое решение в рамках делегированной политики DEC-0003.
