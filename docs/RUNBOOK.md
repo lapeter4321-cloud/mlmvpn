@@ -1,7 +1,7 @@
 # RUNBOOK — mlmvpn
 
-**Статус:** создан в M0-02, обновлён в M0-03; дополняется по мере появления окружений и эксплуатации. Не заменяет baseline и решения.
-**Дата:** 2026-12-24.
+**Статус:** создан в M0-02, обновлён в M0-03 и M0-10; дополняется по мере появления окружений и эксплуатации. Не заменяет baseline и решения.
+**Дата:** 2026-12-24; обновлено 2026-12-27.
 
 ## 1. Локальное окружение
 
@@ -32,6 +32,24 @@ pnpm services:down   # остановить контейнеры
 - `AUTH_SECRET` в Compose имеет локальный дефолт; для любых реальных окружений обязателен override через `.env`/секреты. Пароль `mlmvpn` — только локальная разработка.
 - После работы: `pnpm services:down`; если WSL использовался только для mlmvpn и в нём нет чужих контейнеров — `wsl --shutdown`. Не трогать чужие контейнеры (например, `tcp-*`).
 
+### 2.1. Локальный staging (M0-10)
+
+- Публичный VPS не арендуется (DEC-0025); staging работает локально на машине владельца. Это не публичный staging и не подходит для внешних callback'ов M0-06B (Telegram/Resend/CYV/Lava).
+- Compose-файл: `docker/compose.staging.yml`; project name `mlmvpn-staging`. Наружу опубликован только `127.0.0.1:8443` (Caddy HTTPS); PostgreSQL, Valkey, API и worker портов на хосте не открывают. Caddy 2.11.9 завершает TLS с внутренним CA.
+- Секреты: `bash scripts/staging/init-env.sh` создаёт owner-only файл `/root/.config/mlmvpn/staging.env` (mode `600`, вне репозитория, через `$HOME`; override — `MLMVPN_STAGING_ENV_FILE`). Он не коммитится и не попадает в образ; не копировать значения в `.env.example`, prompt или логи.
+- Команды (из WSL, каталог `/mnt/c/mlmvpn`):
+  ```bash
+  bash scripts/staging/init-env.sh       # один раз; файл уже создан — откажет
+  bash scripts/staging/deploy.sh [tag]   # build + up --wait + smoke
+  bash scripts/staging/rollback.sh       # предыдущий image tag + smoke
+  bash scripts/staging/smoke.sh          # HTTPS /health и /echo
+  bash scripts/staging/down.sh [--volumes]
+  ```
+- URL: `https://localhost:8443`. Сертификат Caddy выдан внутренним CA; для `curl` использовать `tmp/staging/caddy-root.crt` (`--cacert`), для браузера — импортировать этот root в доверенные (CurrentUser) или принять предупреждение. Для Windows `curl.exe` нужен `--ssl-no-revoke`; `https://127.0.0.1:8443` не совпадает с сертификатом `localhost`.
+- Deploy/rollback state: `tmp/staging/current-image`, `tmp/staging/previous-image`; rollback переключает image tag и не откатывает схему БД. Повторный deploy того же tag может перезаписать previous тем же образом; это ограничение скелета до появления истории деплоев.
+- `deploy.sh` собирает образ из рабочего дерева и по умолчанию тегирует его коротким git SHA; незакоммиченные изменения не блокируются. Для воспроизводимого staging использовать чистый commit и явный tag.
+- После работы: `down.sh`; named volumes (`mlmvpn-staging_pgdata`, `mlmvpn-staging_valkeydata`, `caddydata`) сохраняются, `down.sh --volumes` удаляет их. Production не затрагивается.
+
 ## 3. CI
 
 - GitHub Actions workflow: `.github/workflows/ci.yml`; remote `origin` — `https://github.com/lapeter4321-cloud/mlmvpn.git`.
@@ -45,14 +63,15 @@ pnpm services:down   # остановить контейнеры
 - Секретов в репозитории нет. `.env` и любые `.env.*` (кроме `.env.example`) игнорируются Git.
 - Локально: скопировать `.env.example` в `.env`, сгенерировать случайный `AUTH_SECRET` (минимум 16 символов; для production — 32+), заполнить только тестовые ключи провайдеров.
 - CI: секреты только через GitHub Actions Secrets; не печатать значения, не передавать в prompt, не коммитить `.env`.
-- Staging/production: секреты в хранилище выбранной платформы (решение по хостингу — M0-07/M0-10); доступ только у владельца/дежурного; ротация и отзыв при утечке; никаких production-секретов в локальном `.env`.
+- Локальный staging M0-10: owner-only файл `/root/.config/mlmvpn/staging.env` вне репозитория (DEC-0025), создаётся `scripts/staging/init-env.sh`; не коммитить, не передавать в чат/логи. Это локальное хранилище staging-секретов, не production secret manager.
+- Публичный staging/production: секреты в хранилище выбранной платформы; провайдер и secret manager ещё не выбраны (DEC-0025, M0-06B/M6); доступ только у владельца/дежурного; ротация и отзыв при утечке; никаких production-секретов в локальном `.env`.
 - Реальные платёжные/провайдерские ключи не используются до M0-06/M0-10.
 
 ## 5. Backup / restore (план)
 
 - Сейчас production-данных и production-окружения нет; план фиксируется до production-деплоя.
 - Требования к production: ежедневный полный backup PostgreSQL + WAL/PITR, шифрование, отдельное хранилище, retention и restore drill; регулярная проверка восстановления, а не только наличие файла.
-- Конкретный провайдер, retention, RPO/RTO и ответственный — решения M0-07/M0-10; без них production не запускается.
+- Конкретный внешний провайдер, retention, RPO/RTO и ответственный остаются открытыми: M0-10 закрыл только локальный staging (DEC-0025); без публичного staging и этих решений production не запускается.
 - Секреты backup-хранилища не в репозитории и не в обычном `.env` production-хоста.
 
 ## 6. Открытые пункты M0-03
