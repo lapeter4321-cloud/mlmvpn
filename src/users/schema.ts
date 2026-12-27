@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   bigint,
+  check,
   pgTable,
   text,
   timestamp,
@@ -11,8 +12,9 @@ import {
 const at = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
 
 /**
- * M0-04 auth spike users. Email is the verified login email; Telegram-only users
- * have NULL. Billing email and account deletion are not part of this spike.
+ * Unified account model. verified_login_email is the only email login identity;
+ * billing_email is a separate, non-unique billing attribute. Telegram-only
+ * accounts may have neither email.
  */
 export const users = pgTable(
   'users',
@@ -21,12 +23,19 @@ export const users = pgTable(
       .primaryKey()
       .default(sql`uuidv7()`),
     verifiedLoginEmail: text('verified_login_email'),
+    billingEmail: text('billing_email'),
     status: text('status', { enum: ['active', 'deleted'] })
       .notNull()
       .default('active'),
     createdAt: at('created_at').notNull().defaultNow(),
   },
-  (table) => [uniqueIndex('users_verified_login_email_uq').on(table.verifiedLoginEmail)],
+  (table) => [
+    uniqueIndex('users_verified_login_email_uq').on(table.verifiedLoginEmail),
+    check(
+      'users_status_check',
+      sql`${table.status} in ('active', 'deleted')`,
+    ),
+  ],
 );
 
 /**
