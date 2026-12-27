@@ -2,7 +2,6 @@ import 'reflect-metadata';
 import { URL, URLSearchParams } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from '@jest/globals';
 import request from 'supertest';
-import { AuthMailSink } from '../../dist/auth/magic-link.handler.js';
 import { DatabaseService } from '../../dist/db/database.service.js';
 import { UsersRepository } from '../../dist/users/users.repository.js';
 import { createAuthTestApp } from './helpers/app.mjs';
@@ -14,12 +13,12 @@ import {
 } from './helpers/database.mjs';
 import { startOidcMock } from './helpers/oidc-mock.mjs';
 
-describe('M0-04 auth spike: official Nest authentication/authorization', () => {
+describe('M1-02 auth: official Nest authentication/authorization in AppModule', () => {
   let database;
   let oidc;
   let authApp;
   let server;
-  let sink;
+  let mailbox;
   let dbService;
   let usersRepository;
 
@@ -32,7 +31,7 @@ describe('M0-04 auth spike: official Nest authentication/authorization', () => {
       telegramIssuer: oidc.issuer,
     });
     server = authApp.app.getHttpServer();
-    sink = authApp.app.get(AuthMailSink);
+    mailbox = authApp.mailbox;
     dbService = authApp.app.get(DatabaseService);
     usersRepository = authApp.app.get(UsersRepository);
   }, 180_000);
@@ -45,7 +44,7 @@ describe('M0-04 auth spike: official Nest authentication/authorization', () => {
 
   beforeEach(async () => {
     await truncateAuthTables(dbService.pool);
-    sink.messages.length = 0;
+    mailbox.clear();
   });
 
   function get(path, jar, headers = {}) {
@@ -76,7 +75,14 @@ describe('M0-04 auth spike: official Nest authentication/authorization', () => {
   async function requestMagicLink(jar, email) {
     const response = await post('/auth/magic-link', jar, { email });
     expect(response.status).toBe(202);
-    return sink.messages.filter((message) => message.email === email).at(-1);
+    const mail = mailbox.mails
+      .filter((item) => item.to.some((address) => address.address === email))
+      .at(-1);
+    if (!mail) {
+      throw new Error(`No magic-link mail was sent to ${email}`);
+    }
+    const code = mail.text?.match(/^Code: (\d{6})$/m)?.[1];
+    return { mail, url: mail.link('/sign-in/magic').href, code };
   }
 
   async function loginWithMagicLink(jar, email) {
@@ -202,9 +208,11 @@ describe('M0-04 auth spike: official Nest authentication/authorization', () => {
       { Origin: 'https://trusted.example' },
     );
     expect(trusted.status).toBe(202);
-    expect(sink.messages.some((message) => message.email === 'trusted@example.test')).toBe(
-      true,
-    );
+    expect(
+      mailbox.mails.some((mail) =>
+        mail.to.some((address) => address.address === 'trusted@example.test'),
+      ),
+    ).toBe(true);
   });
 
   test('session cookie is ignored for cross-site writes and trusted origin can sign out', async () => {

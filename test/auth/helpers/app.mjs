@@ -1,10 +1,10 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import process from 'node:process';
-import { StandardSchemaValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { AuthSpikeModule } from '../../../dist/auth/auth-spike.module.js';
-import { readTrustedOrigins } from '../../../dist/auth/auth.config.js';
+import { InMemoryMailTransport, MailTransport } from '@nestjs/mail';
+import { AppModule } from '../../../dist/app.module.js';
+import { configureApp } from '../../../dist/app.setup.js';
 
 const TEST_ENV = {
   NODE_ENV: 'test',
@@ -14,6 +14,8 @@ const TEST_ENV = {
   TELEGRAM_OIDC_CLIENT_ID: 'telegram-test-client',
   TELEGRAM_OIDC_CLIENT_SECRET: randomUUID(),
   AUTH_TRUSTED_ORIGINS: 'https://trusted.example',
+  RESEND_API_KEY: randomUUID(),
+  MAIL_FROM: 'mlmvpn <no-reply@example.test>',
 };
 
 export async function createAuthTestApp({ databaseUrl, telegramIssuer }) {
@@ -29,6 +31,7 @@ export async function createAuthTestApp({ databaseUrl, telegramIssuer }) {
   }
 
   let app;
+  const mailbox = new InMemoryMailTransport();
   const restoreEnv = () => {
     for (const [key, value] of Object.entries(previousEnv)) {
       if (value === undefined) {
@@ -41,12 +44,14 @@ export async function createAuthTestApp({ databaseUrl, telegramIssuer }) {
 
   try {
     const moduleRef = await Test.createTestingModule({
-      imports: [AuthSpikeModule],
-    }).compile();
+      imports: [AppModule],
+    })
+      .overrideProvider(MailTransport)
+      .useValue(mailbox)
+      .compile();
     app = moduleRef.createNestApplication();
     app.useLogger(false);
-    app.useGlobalPipes(new StandardSchemaValidationPipe());
-    app.enableCsrfProtection({ trustedOrigins: readTrustedOrigins() });
+    configureApp(app, { swagger: false });
     await app.init();
   } catch (error) {
     await app?.close().catch(() => {});
@@ -56,6 +61,7 @@ export async function createAuthTestApp({ databaseUrl, telegramIssuer }) {
 
   return {
     app,
+    mailbox,
     async close() {
       await app?.close();
       restoreEnv();

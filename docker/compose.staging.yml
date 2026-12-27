@@ -52,6 +52,8 @@ services:
       - ${MLMVPN_STAGING_ENV_FILE:?set by scripts/staging}
     environment:
       <<: *app-env
+    volumes:
+      - maildata:/app/mail
     depends_on:
       postgres:
         condition: service_healthy
@@ -107,3 +109,4 @@ volumes:
   valkeydata:
   caddydata:
   caddyconfig:
+  maildata:

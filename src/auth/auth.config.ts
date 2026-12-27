@@ -3,6 +3,7 @@ import type {
   AuthenticationModuleForRootOptions,
   AuthenticationStorageContract,
 } from '@nestjs/authentication';
+import { FileMailTransport, ResendTransport, type MailModuleOptions } from '@nestjs/mail';
 
 export const AUTH_STORAGE_CONTRACTS: AuthenticationStorageContract[] = [
   'sessions',
@@ -19,8 +20,10 @@ export function readTrustedOrigins(): string[] {
 }
 
 /**
- * M0-04 spike configuration. Final web/app origins and the deployed domain are
- * chosen in M0-10; until then API_BASE_URL is the placeholder public URL.
+ * Production auth configuration. API_BASE_URL, trusted origins and provider
+ * credentials come from the validated environment in src/config/env.ts; the
+ * module factory reads the same variables directly so tests can point OIDC at
+ * a local mock.
  */
 export function authModuleOptions(): AuthenticationModuleForRootOptions {
   const apiBaseUrl = process.env.API_BASE_URL ?? 'http://127.0.0.1:3000';
@@ -28,9 +31,7 @@ export function authModuleOptions(): AuthenticationModuleForRootOptions {
   const telegramClientSecret = process.env.TELEGRAM_OIDC_CLIENT_SECRET;
 
   if (!telegramClientId || !telegramClientSecret) {
-    throw new Error(
-      'Telegram OIDC test client credentials are required for the M0-04 auth spike',
-    );
+    throw new Error('TELEGRAM_OIDC_CLIENT_ID and TELEGRAM_OIDC_CLIENT_SECRET are required');
   }
 
   return {
@@ -54,5 +55,34 @@ export function authModuleOptions(): AuthenticationModuleForRootOptions {
         },
       },
     },
+  };
+}
+
+/**
+ * Mail is required for magic links. The raw link is never persisted in the
+ * outbox (DEC-0027); Mailer retries are the delivery mechanism used here.
+ */
+export function mailModuleOptions(): MailModuleOptions {
+  const from = process.env.MAIL_FROM?.trim() || 'mlmvpn <no-reply@example.invalid>';
+  if (process.env.MAIL_TRANSPORT === 'file') {
+    return {
+      transport: new FileMailTransport({
+        directory: process.env.MAIL_FILE_DIRECTORY?.trim() || './tmp/mail',
+      }),
+      from,
+    };
+  }
+
+  const apiKey = process.env.RESEND_API_KEY?.trim();
+  if (!apiKey) {
+    throw new Error('RESEND_API_KEY is required to send auth email');
+  }
+  const baseUrl = process.env.RESEND_BASE_URL?.trim();
+  return {
+    transport: new ResendTransport({
+      apiKey,
+      ...(baseUrl ? { baseUrl } : {}),
+    }),
+    from,
   };
 }

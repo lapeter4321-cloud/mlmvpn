@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { randomUUID } from 'node:crypto';
 import process from 'node:process';
 import { Test } from '@nestjs/testing';
 import { AppModule } from '../../dist/app.module.js';
@@ -10,6 +11,13 @@ const testEnv = {
   DATABASE_URL: 'postgresql://mlmvpn:mlmvpn@127.0.0.1:5433/mlmvpn',
   VALKEY_URL: 'redis://127.0.0.1:6380',
   AUTH_SECRET: '0123456789abcdef0123456789abcdef',
+  API_BASE_URL: 'http://127.0.0.1:3000',
+  TELEGRAM_OIDC_CLIENT_ID: 'telegram-test-client',
+  TELEGRAM_OIDC_CLIENT_SECRET: randomUUID(),
+  TELEGRAM_OIDC_ISSUER: 'https://oauth.telegram.org',
+  AUTH_TRUSTED_ORIGINS: 'https://trusted.example',
+  RESEND_API_KEY: randomUUID(),
+  MAIL_FROM: 'mlmvpn <no-reply@example.test>',
 };
 
 export async function createTestApp(options = {}) {
