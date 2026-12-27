@@ -2450,7 +2450,7 @@ packages:
   milestone: M2
   title: New-account registration through referral token
   type: feature
-  status: backlog
+  status: in_progress
   depends_on:
   - M1-02
   - M1-03
@@ -2494,7 +2494,19 @@ packages:
   - test/referrals/
   critical: true
   blocked_reason: null
-  history: []
+  history:
+  - from: backlog
+    to: ready
+    at: '2026-12-27'
+    by: owner
+    reason: owner accepted M2 plan after gap identified
+    ref: 'chat: Принимаю план M2'
+  - from: ready
+    to: in_progress
+    at: '2026-12-28'
+    by: orchestrator
+    reason: started M2-05 registration through referral token
+    ref: M2 active
   human_gate: false
   review:
     required: true
