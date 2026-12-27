@@ -110,7 +110,7 @@ describe('M1-02 auth: official Nest authentication/authorization in AppModule', 
     return response.body;
   }
 
-  async function startOidcLogin(jar, { link = false } = {}) {
+  async function startOidcLogin(jar, { link = false, finishStatus = 302 } = {}) {
     const query = new URLSearchParams();
     if (link) {
       query.set('link', 'true');
@@ -129,7 +129,7 @@ describe('M1-02 auth: official Nest authentication/authorization in AppModule', 
     expect(callbackLocation).toBeTruthy();
     const callback = new URL(callbackLocation);
     const finish = await get(`${callback.pathname}${callback.search}`, jar);
-    expect(finish.status).toBe(302);
+    expect(finish.status).toBe(finishStatus);
     return { login, finish, authorizationUrl };
   }
 
@@ -352,5 +352,48 @@ describe('M1-02 auth: official Nest authentication/authorization in AppModule', 
     );
     const response = await get('/auth/me', jar);
     expect(response.status).toBe(401);
+  });
+
+  test('deleted Telegram account cannot complete OIDC login and keeps the identity attached', async () => {
+    const firstJar = new CookieJar();
+    oidc.setProfile({ sub: 'tg-deleted-oidc', id: 1000000005 });
+    await startOidcLogin(firstJar);
+    const user = await me(firstJar);
+    await dbService.pool.query(
+      "UPDATE users SET status = 'deleted' WHERE id = $1",
+      [user.id],
+    );
+
+    const secondJar = new CookieJar();
+    oidc.setProfile({ sub: 'tg-deleted-oidc', id: 1000000005 });
+    await startOidcLogin(secondJar, { finishStatus: 403 });
+
+    expect((await get('/auth/me', secondJar)).status).toBe(401);
+    expect(
+      await usersRepository.findIdentity('telegram', 'tg-deleted-oidc'),
+    ).toMatchObject({ userId: user.id });
+    const count = await dbService.pool.query('SELECT count(*)::int AS count FROM users');
+    expect(count.rows[0].count).toBe(1);
+  });
+
+  test('a numeric Telegram id conflict does not create a second account', async () => {
+    const firstJar = new CookieJar();
+    oidc.setProfile({ sub: 'tg-conflict-first', id: 1000000006 });
+    await startOidcLogin(firstJar);
+    const first = await me(firstJar);
+
+    const secondJar = new CookieJar();
+    oidc.setProfile({ sub: 'tg-conflict-second', id: 1000000006 });
+    await startOidcLogin(secondJar, { finishStatus: 409 });
+
+    expect((await get('/auth/me', secondJar)).status).toBe(401);
+    expect(
+      await usersRepository.findIdentity('telegram', 'tg-conflict-second'),
+    ).toBeNull();
+    expect(
+      await usersRepository.findIdentity('telegram', 'tg-conflict-first'),
+    ).toMatchObject({ userId: first.id });
+    const count = await dbService.pool.query('SELECT count(*)::int AS count FROM users');
+    expect(count.rows[0].count).toBe(1);
   });
 });
