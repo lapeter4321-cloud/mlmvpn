@@ -1571,6 +1571,7 @@ packages:
   - AuthMailSink удаляется; magic-link письмо идёт через @nestjs/mail Mailer + ResendTransport (InMemoryMailTransport в тестах)
   - auth e2e, session store contract, локальный staging smoke
   - 'local staging: MAIL_TRANSPORT=file + maildata volume (magic-link .eml outside outbox/logs); live Resend remains M0-06B'
+  - CI/dev compose and smoke-start use local auth placeholders + file mail; health/echo remain bootable without live providers
   scope_out:
   - Telegram OIDC linking (M1-03)
   - account deletion (M1-04)
@@ -1619,6 +1620,9 @@ packages:
   - Dockerfile
   - docker/compose.staging.yml
   - scripts/staging/init-env.sh
+  - docker-compose.yml
+  - scripts/ci/smoke-start.mjs
+  - test/integration/postgres.test.mjs
   critical: true
   blocked_reason: null
   history:
