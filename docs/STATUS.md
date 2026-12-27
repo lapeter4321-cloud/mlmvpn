@@ -15,12 +15,12 @@
 | backlog | 3 |
 | blocked | 1 |
 | ready | 0 |
-| in_progress | 1 |
+| in_progress | 0 |
 | in_review | 0 |
 | changes_requested | 0 |
 | approved | 0 |
 | merged | 0 |
-| done | 9 |
+| done | 10 |
 | Итого | 14 |
 
 ## Пакеты
@@ -40,11 +40,11 @@
 | M0-10 | M0 | Staging, secrets and deployment skeleton | backlog | M0-02, M0-07 | — |
 | M0-11 | M0 | Lava 1.24 baseline alignment and access timing | done | M0-06A | APPROVE |
 | M0-12 | M0 | Baseline reconciliation with DEC-0011/12/13 | done | M0-11 | APPROVE |
-| M0-13 | M0 | Baseline update: Lava subscription cancellation on account deletion | in_progress | M0-12 | — |
+| M0-13 | M0 | Baseline update: Lava subscription cancellation on account deletion | done | M0-12 | APPROVE |
 
 ## В работе (in_progress)
 
-- M0-13 — Baseline update: Lava subscription cancellation on account deletion (owner: orchestrator; с 2026-12-27)
+- нет
 
 ## На ревью (in_review)
 
