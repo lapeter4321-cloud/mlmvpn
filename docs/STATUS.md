@@ -6,7 +6,7 @@
 - Проект: mlmvpn
 - Состояние: active
 - Текущий milestone: M0 — Foundation and decisions (active)
-- Пакетов: 12
+- Пакетов: 13
 
 ## Сводка по статусам
 
@@ -15,13 +15,13 @@
 | backlog | 3 |
 | blocked | 1 |
 | ready | 0 |
-| in_progress | 0 |
+| in_progress | 1 |
 | in_review | 0 |
 | changes_requested | 0 |
 | approved | 0 |
 | merged | 0 |
 | done | 8 |
-| Итого | 12 |
+| Итого | 13 |
 
 ## Пакеты
 
@@ -39,10 +39,11 @@
 | M0-08 | M0 | Workboard automation and STATUS | done | M0-01 | APPROVE |
 | M0-10 | M0 | Staging, secrets and deployment skeleton | backlog | M0-02, M0-07 | — |
 | M0-11 | M0 | Lava 1.24 baseline alignment and access timing | done | M0-06A | APPROVE |
+| M0-12 | M0 | Baseline reconciliation with DEC-0011/12/13 | in_progress | M0-11 | — |
 
 ## В работе (in_progress)
 
-- нет
+- M0-12 — Baseline reconciliation with DEC-0011/12/13 (owner: orchestrator; с 2026-12-27)
 
 ## На ревью (in_review)
 

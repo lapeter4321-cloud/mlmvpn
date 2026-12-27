@@ -29,6 +29,7 @@ milestones:
   - M0-10 staging/секреты/deploy-каркас готовы; production не затронут.
   - M0-04/M0-05 не оставили незакрытых критических unknown.
   - 'M0-11: baseline Lava 1.24.0 / Webhooks v3 обновлён; старт CYV-окна — с момента предоставления доступа.'
+  - 'M0-12: baseline согласован с DEC-0011/12/13 (30 дней; active/deleted; удаление реферального узла).'
 - id: M1
   title: Accounts and authentication
   status: planned
@@ -1098,3 +1099,70 @@ packages:
     head_sha: 936f03fe39a5fd9fbd83968f32debc80c6b7e170
     approved_sha: 936f03fe39a5fd9fbd83968f32debc80c6b7e170
     ci_run: GitHub Actions run 52099638634 (verify/integration/compose success) on 936f03f
+- id: M0-12
+  milestone: M0
+  title: Baseline reconciliation with DEC-0011/12/13
+  type: foundation
+  status: in_progress
+  depends_on:
+  - M0-11
+  owner: orchestrator
+  goal: Привести baseline к уже принятым DEC-0011 (30 дней), DEC-0012 (active/deleted) и DEC-0013 (удаление реферального узла).
+  inputs:
+  - DEC-0011, DEC-0012, DEC-0013
+  - docs/ARCHITECTURE_BASELINE.md
+  - docs/EXTERNAL_CONTRACTS.md
+  - M0-07, M0-11
+  scope_in:
+  - baseline §4.1, §4.3, §4.5–§4.9, §5, §6.2, §6.6, §9.2, §9.2.1, §9.3, §9.4, §12.3, §16, §17
+  - 30-дневная арифметика/UTC; active/deleted; удаление узла и promotion прямых рефералов
+  scope_out:
+  - новые бизнес-правила
+  - код/адаптеры
+  - живые вызовы и ключи
+  deliverables:
+  - обновлённый baseline, согласованный с DEC-0011/12/13
+  - перечень оставшихся открытых вопросов, если решение их не покрывает
+  acceptance:
+  - В baseline нет blocked/deactivated/logical delete как действующих состояний; остаются active/deleted.
+  - 'Удаление: только пользователь; доступ/вход/VPN прекращаются; узел удаляется; прямые рефералы становятся корнями; поддеревья
+    сохраняются; квалификация пересчитывается; финансовые/audit записи сохраняются обезличенно; возможна новая регистрация
+    отдельным аккаунтом.'
+  - Нет ручных операций оператора/администратора.
+  - Один месяц = 30 дней (30×24 часа), UTC, полуоткрытый интервал; ручная оплата добавляет после самого позднего периода;
+    recurring — от фактического списания.
+  - Бизнес-правила не расширены сверх DEC-0011/12/13; открытые пробелы явно отмечены, а не придуманы.
+  - Review пройден; board/STATUS согласованы.
+  tests:
+  - grep по baseline на blocked/deactivated/logical delete/один месяц в действующих правилах
+  - 'сверка периода 30 дней: [start, start + 30×24h) в UTC'
+  - pnpm board:validate, status:generate, board:check
+  evidence: []
+  risk: изменения затрагивают бизнес-разделы baseline; легко случайно расширить правила сверх принятых DEC
+  write_scope:
+  - docs/ARCHITECTURE_BASELINE.md
+  - docs/WORKBOARD.yaml
+  critical: true
+  blocked_reason: null
+  history:
+  - from: backlog
+    to: ready
+    at: '2026-12-27'
+    by: owner
+    reason: owner requested aligning remaining baseline sections with accepted decisions
+    ref: owner chat
+  - from: ready
+    to: in_progress
+    at: '2026-12-27'
+    by: orchestrator
+    reason: started baseline reconciliation
+    ref: M0-12
+  human_gate: false
+  review:
+    required: true
+    reviewer: null
+    verdict: null
+    base_sha: null
+    head_sha: null
+    approved_sha: null
+    ci_run: null
