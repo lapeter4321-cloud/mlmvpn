@@ -1,6 +1,6 @@
 # DECISIONS — журнал решений mlmvpn
 
-**Статус:** все DEC-0001..DEC-0027 приняты (DEC-0011..DEC-0018 — M0-07, 2026-12-27; DEC-0019 — разделение M0-06, 2026-12-27; DEC-0020 — Lava 1.24/v3, 2026-12-27; DEC-0021 — старт окна CYV, 2026-12-27; DEC-0022 — отмена Lava-подписки при удалении аккаунта, 2026-12-27; DEC-0023 — auth-пакеты Nest, 2026-12-27; DEC-0024 — outbox/mail/BullMQ, 2026-12-27; DEC-0025 — локальный staging M0-10, 2026-12-27; DEC-0026 — local-first старт M1, 2026-12-27; DEC-0027 — direct magic-link mail, 2026-12-27; остальные — 2026-12-24).
+**Статус:** DEC-0001..DEC-0027 и DEC-0029 приняты (DEC-0011..DEC-0018 — M0-07, 2026-12-27; DEC-0019 — разделение M0-06, 2026-12-27; DEC-0020 — Lava 1.24/v3, 2026-12-27; DEC-0021 — старт окна CYV, 2026-12-27; DEC-0022 — отмена Lava-подписки при удалении аккаунта, 2026-12-27; DEC-0023 — auth-пакеты Nest, 2026-12-27; DEC-0024 — outbox/mail/BullMQ, 2026-12-27; DEC-0025 — локальный staging M0-10, 2026-12-27; DEC-0026 — local-first старт M1, 2026-12-27; DEC-0027 — direct magic-link mail, 2026-12-27; DEC-0029 — rate-limit implementation, 2026-12-27; DEC-0028 — отменённая процессная оптимизация, не действует; остальные — 2026-12-24).
 **Правило:** файл append-only. Принятое решение не переписывается; его можно заменить новым решением со ссылкой на старое. Владелец принимает бизнес-решения и milestone-гейты; оркестратор фиксирует технические решения в рамках утверждённой политики.
 
 Статусы: `proposed` — предложено, не действует; `accepted` — принято владельцем или оркестратором в рамках делегированной технической политики; `superseded` — заменено новым; `rejected` — отклонено.
@@ -288,3 +288,13 @@
 - **Последствия:** M1-02 использует `@nestjs/mail`/ResendTransport в `AppModule`; тесты auth переходят с `AuthMailSink` на mailbox transport. Секретные токены не попадают в durable outbox-таблицу.
 - **Ссылки:** M1-02, M0-04, M0-05, DEC-0023, DEC-0024, официальная документация `@nestjs/authentication` (MagicLinkHandler + @nestjs/mail).
 - **Подтверждение:** техническое решение оркестратора в рамках DEC-0003; владелец инициировал продолжение M1 командой «делай дальше».
+
+## DEC-0029 — Auth rate limiting: rate-limiter-flexible напрямую, @nestjs/throttler не используется
+
+- **Статус:** accepted
+- **Дата:** 2026-12-27
+- **Контекст:** M1-05. `@nestjs/throttler@6.8.0` публикуется как CommonJS, а `@nestjs/common@12` — ESM-only. При загрузке в Jest ESM `dist/throttler.decorator.js` делает `require('@nestjs/common')` и падает с `require(esm) cycle`; это известная проблема upstream ([issue #2713](https://github.com/nestjs/throttler/issues/2713), [PR #2714](https://github.com/nestjs/throttler/pull/2714) ещё не выпущен). Никакая настройка Jest это не обходит; пакет нельзя проверить в auth-тестах, а значит, нельзя принять как проверенный компонент.
+- **Решение:** не использовать `@nestjs/throttler` в M1-05. Auth rate limiting реализован тонким Nest guard (`AuthRateLimitGuard`) и сервисом `AuthRateLimiterService` на `rate-limiter-flexible` 11.9.0 (`RateLimiterRedis`) с Valkey; алгоритм лимитирования остаётся библиотечным. Ключ — класс/метод + client IP (через trust proxy), отдельный лимит на auth-маршрут; 429 + `Retry-After` и rate-limit заголовки. При недоступности Valkey — ленивый memory fallback с теми же лимитами (менее строгий, per-instance). Конфигурация через `AUTH_RATE_LIMIT_*`, `TRUST_PROXY`.
+- **Последствия:** `@nestjs/throttler` удалён из зависимостей; `BUILD_VS_BUY` обновлён; `M1-05` использует библиотечный limiter и проверяется Jest/CI как обычно. Вернуться к `@nestjs/throttler` можно после ESM-релиза upstream, если он реально понадобится; сейчас это не блокирует rate limiting.
+- **Ссылки:** M1-05, DEC-0018, `BUILD_VS_BUY` rate limit rows, `docs/ARCHITECTURE_BASELINE.md` §13/§16.4.
+- **Подтверждение:** техническое решение оркестратора в рамках DEC-0003; владелец инициировал продолжение M1, затем — M1-05.

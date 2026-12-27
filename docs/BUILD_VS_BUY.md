@@ -33,7 +33,7 @@
 | Email | брать | `@nestjs/mail` 1.0.1 + ResendTransport | accepted (M0-05, DEC-0024); live domain M0-06B |
 | Telegram bot | брать | grammy 1.48.0 | кандидат, spike |
 | Даты/периоды | брать | Luxon 3.7.2 | кандидат, spike |
-| Rate limit | брать | `rate-limiter-flexible` 11.9.0 + Valkey | кандидат, spike |
+| Rate limit | брать | `rate-limiter-flexible` 11.9.0 + Valkey + тонкий Nest guard | accepted (M1-05, DEC-0029); `@nestjs/throttler` 6.8.0 несовместим с Nest 12 ESM/Jest |
 | Наблюдаемость | брать | Pino, Sentry, OpenTelemetry, prom-client, managed backend | кандидат |
 | Домен | писать самим | referral/qualification/entitlement/ledger/periods/providers | решение |
 | Админка/CRM | не строить | Telegram-поддержка + CLI/runbooks | решение baseline |
@@ -57,7 +57,7 @@
 | `@nestjs/drizzle` | 0.0.2 | **не брать** | Только DI-обвязка/auto-close; для одного Pool достаточно тонкого провайдера `pg.Pool` + Drizzle (DEC-0010). |
 | `@nestjs/config` | 12.1.2 | **взять** | Конфиг + Zod-валидация env. |
 | `@nestjs/terminus` | 12.2.1 | **взять** | Health checks. |
-| `@nestjs/throttler` | 6.8.0 | **взять** | Базовый rate limiting; общий store сделать через `rate-limiter-flexible`/Valkey (пакет `nestjs-throttler-storage-redis` не заявляет Nest 12). |
+| `@nestjs/throttler` | 6.8.0 | **не брать в M1-05 (DEC-0029)** | CJS-пакет требует ESM `@nestjs/common` 12; под Jest ESM падает `require(esm) cycle` (upstream #2713/#2714). Заменён тонким guard на `rate-limiter-flexible`/Valkey; вернуться к пакету после ESM-релиза upstream. |
 
 **Почему не Better Auth как основной:** Better Auth 1.7.32 — сильный кандидат, но его social callback требует email-shaped пользователя; для Telegram-only аккаунтов появляется synthetic email (известная проблема/обход). Наша модель допускает аккаунт без email; официальный `@nestjs/authentication` принимает наш `User` и наш store. Better Auth не считается готовым fallback: его можно проверить только отдельным spike с тем же набором сценариев, включая Telegram-only, linking и CSRF. Если он не проходит — M1 блокируется до решения владельца; нельзя стартовать на непроверенном fallback. Не смешивать две auth-системы.
 
@@ -99,7 +99,7 @@
 | CSRF | брать | `@nestjs/authentication` + `app.enableCsrfProtection()` | Не писать самостоятельно |
 | Auth surface | ограничить | magic link/код + Telegram OIDC; password/TOTP/passkey/API keys/refresh tokens выключены по умолчанию | Меньше attack surface; включать только отдельным решением |
 | CORS | брать | Nest/Express config | `trustedOrigins`, same-site домены |
-| Rate limit | брать | `@nestjs/throttler` + `rate-limiter-flexible` + Valkey | Не писать лимитер самим |
+| Rate limit | брать | `rate-limiter-flexible` + Valkey + тонкий Nest guard (DEC-0029) | Не писать лимитер самим; `@nestjs/throttler` несовместим с Nest 12 ESM/Jest |
 | Заголовки безопасности | брать | `helmet` 9.x | Стандартный middleware |
 | Секреты | брать | CI secret store + env/secret manager | Не в репозитории и не в prompt |
 | Криптография | не писать | Node crypto + проверенные пакеты | Запрет самописной криптографии |

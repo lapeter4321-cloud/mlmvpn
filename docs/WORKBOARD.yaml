@@ -1929,7 +1929,7 @@ packages:
   goal: Закрыть auth abuse/rate limits, cookie/CSRF hardening и проверить M1 на локальном staging без выдачи live-провайдеров
     за проверенные.
   scope_in:
-  - '@nestjs/throttler + rate-limiter-flexible/Valkey'
+  - rate-limiter-flexible/Valkey + тонкий Nest guard (DEC-0029); @nestjs/throttler 6.8.0 несовместим с Nest 12 ESM/Jest
   - лимиты magic-link/OIDC/code и trust boundaries
   - cookie/CSRF/session security tests, secret/config scan
   - local staging smoke on M0-10
@@ -1941,6 +1941,7 @@ packages:
   - docs/BUILD_VS_BUY.md rate limit/store rows
   - docs/RUNBOOK.md §2.1
   - M0-04 auth spike, M0-10 local staging
+  - DEC-0029
   deliverables:
   - rate limit configuration and shared Valkey store
   - auth hardening tests and local staging smoke evidence
