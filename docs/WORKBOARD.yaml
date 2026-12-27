@@ -1,7 +1,7 @@
 schema: 1
 project: mlmvpn
 state: active
-updated_at: '2026-12-25'
+updated_at: '2026-12-27'
 current_milestone: M0
 rules:
 - docs/INDEX.md
@@ -660,7 +660,7 @@ packages:
   milestone: M0
   title: P0 product and NFR decisions
   type: decision
-  status: in_progress
+  status: done
   depends_on:
   - M0-00
   owner: owner
@@ -683,7 +683,12 @@ packages:
   - владелец явно подтвердил; отличия трактовок от baseline §16.1 оформлены как реализации, а не скрытая правка бизнес-правил
   tests:
   - проверка DECISIONS
-  evidence: []
+  evidence:
+  - Owner decisions confirmed in chat 2026-12-25/27; recorded as DEC-0011..DEC-0018.
+  - 'Owner chose: 30-day month; 10k registered/1000 concurrent; active/deleted only; delete referral node and promote direct
+    referrals to roots; EU hosting; no RF legal review; retention; auth matrix.'
+  - Baseline conflicts (blocked/deactivated, node preservation, legal review) explicitly recorded as owner decisions, not
+    hidden edits.
   risk: решения задерживают M1–M4
   write_scope:
   - docs/DECISIONS.md
@@ -702,6 +707,30 @@ packages:
     by: orchestrator
     reason: preparing owner decision brief
     ref: M0-07
+  - from: in_progress
+    to: in_review
+    at: '2026-12-27'
+    by: orchestrator
+    reason: owner answers received; DEC-0011..DEC-0018 prepared
+    ref: DEC-0011..DEC-0018
+  - from: in_review
+    to: approved
+    at: '2026-12-27'
+    by: owner
+    reason: owner confirmed M0-07 decisions
+    ref: chat 2026-12-25/27
+  - from: approved
+    to: merged
+    at: '2026-12-27'
+    by: orchestrator
+    reason: decisions recorded in DECISIONS
+    ref: DEC-0011..DEC-0018
+  - from: merged
+    to: done
+    at: '2026-12-27'
+    by: orchestrator
+    reason: M0-07 closed
+    ref: DEC-0011..DEC-0018
   human_gate: true
   review:
     required: false
