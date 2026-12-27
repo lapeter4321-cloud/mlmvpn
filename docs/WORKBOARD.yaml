@@ -1687,7 +1687,7 @@ packages:
   milestone: M1
   title: Telegram OIDC and explicit account linking
   type: feature
-  status: backlog
+  status: in_progress
   depends_on:
   - M1-02
   owner: orchestrator
@@ -1697,6 +1697,8 @@ packages:
   - Telegram OIDC provider config и login flow
   - явная привязка только из авторизованного аккаунта (link=true)
   - numeric id/sub, OIDC mock tests, no auto-merge
+  - fail-closed OIDC config test; local .env.example Telegram placeholders keep local dev bootable without live credentials
+  - deleted-account OIDC refusal and numeric-id conflict/no-second-account e2e
   scope_out:
   - live Telegram credentials/HTTPS (M0-06B)
   - account deletion (M1-04)
@@ -1722,9 +1724,22 @@ packages:
   write_scope:
   - src/auth/
   - test/auth/
+  - .env.example
   critical: true
   blocked_reason: null
-  history: []
+  history:
+  - from: backlog
+    to: ready
+    at: '2026-12-27'
+    by: owner
+    reason: owner directed continuation of M1
+    ref: 'owner chat: делай дальше'
+  - from: ready
+    to: in_progress
+    at: '2026-12-27'
+    by: orchestrator
+    reason: started Telegram OIDC and explicit linking package
+    ref: M0-06B remains the live-provider gate
   human_gate: false
   review:
     required: true
