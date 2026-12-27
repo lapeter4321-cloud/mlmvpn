@@ -22,7 +22,8 @@ milestones:
     scan.'
   - Node 24.24 LTS; локальный smoke PostgreSQL/Valkey/Docker; окружения и секреты разделены.
   - M0-03/M0-04/M0-05 spike пройдены; решения по auth/outbox/mail/queue записаны.
-  - M0-06 контрактный инвентарь закрыт; тестовые доступы CYV/Lava/Telegram/email подтверждены.
+  - M0-06A публичный контрактный инвентарь закрыт; M0-06B live-доступы CYV/Lava/Telegram/email подтверждены для используемых
+    провайдеров.
   - M0-07 P0/NFR-решения владельца записаны в DECISIONS.
   - M0-08 board-валидатор и генерация STATUS работают; CI проверяет board.
   - M0-10 staging/секреты/deploy-каркас готовы; production не затронут.
@@ -524,7 +525,7 @@ packages:
   status: backlog
   depends_on:
   - M0-03
-  - M0-06
+  - M0-06A
   - M0-07
   owner: orchestrator
   goal: Проверить, что официальный Nest auth подходит нашей identity-модели.
@@ -573,7 +574,7 @@ packages:
   status: backlog
   depends_on:
   - M0-03
-  - M0-06
+  - M0-06A
   owner: orchestrator
   goal: Проверить надёжную доставку событий и писем без самописного релея.
   scope_in:
@@ -616,34 +617,103 @@ packages:
     head_sha: null
     approved_sha: null
     ci_run: null
-- id: M0-06
+- id: M0-06A
   milestone: M0
-  title: External contract inventory
+  title: External contract inventory — public sources
   type: research
-  status: backlog
+  status: in_progress
   depends_on:
   - M0-02
   owner: orchestrator
-  goal: Собрать полные актуальные контракты и тестовые доступы до production-адаптеров.
+  goal: Собрать публичные контракты и unknowns CYV/Lava/Telegram/Resend без ключей и живых вызовов.
+  inputs:
+  - docs/WORKBOARD.yaml M0-06 split
+  - docs/ARCHITECTURE_BASELINE.md §7–§8, §12, §16
+  - api CYV.md и api CYV (2).md
+  - публичная документация Lava, Telegram Bot/Login, Resend
+  - docs/DECISIONS.md DEC-0007, DEC-0014, DEC-0015, DEC-0017, DEC-0018
   scope_in:
-  - 'CYV: публичная коллекция/Postman, scopes, limits, create/grant/rotate/delete/disable'
-  - 'Lava: OpenAPI 1.23.8, invoice/webhook/recurring/refund/chargeback, test offer'
-  - Telegram OIDC + bot, email provider + SPF/DKIM/DMARC/bootstrap/domain plan
+  - публичные endpoints/fields/scopes/limits/unknowns CYV
+  - публичные Lava invoice/webhook/recurring/refund/chargeback schemas
+  - 'Telegram OIDC/Login и Bot API: что понадобится для тестов'
+  - Resend API и требования SPF/DKIM/DMARC; список тестовых доступов
   scope_out:
-  - реализация adapters
+  - живые тестовые вызовы
+  - ключи и секреты
+  - production adapters
   deliverables:
-  - inventory документ в DECISIONS/BUILD_VS_BUY или отдельной принятой записи
-  - список подтверждённых endpoint/полей и unknowns
+  - docs/EXTERNAL_CONTRACTS.md
+  - список тестовых доступов/ключей, необходимых M0-06B
   acceptance:
-  - все неизвестные из baseline §16.2–16.3 либо закрыты, либо явно приняты как блокеры
-  - тестовые ключи/доступы проверены
-  - ни один endpoint не считается production-контрактом без подтверждения
-  - email provider/domain SPF/DKIM/DMARC и тестовая отправка подтверждены
+  - Публичные контракты CYV/Lava/Telegram/Resend собраны с источниками и версиями; endpoints/fields/scopes/limits/unknowns
+    перечислены.
+  - 'Каждый unknown помечен: закрыт публичным источником / требует M0-06B / blocker.'
+  - Список тестовых доступов и ключей для M0-06B; никаких live-вызовов и production claims.
+  - Секретов в репозитории нет; документ согласован с baseline §16.2–16.4.
+  tests:
+  - сверка источников и версий
+  - проверка ссылок/структуры inventory
+  evidence: []
+  risk: публичные документы могут быть неполными или устаревшими; live-неизвестные остаются до M0-06B
+  write_scope:
+  - docs/EXTERNAL_CONTRACTS.md
+  - docs/INDEX.md
+  critical: true
+  blocked_reason: null
+  history:
+  - from: backlog
+    to: ready
+    at: '2026-12-27'
+    by: owner
+    reason: owner approved splitting M0-06 and starting public inventory
+    ref: owner chat
+  - from: ready
+    to: in_progress
+    at: '2026-12-27'
+    by: orchestrator
+    reason: started public contract inventory
+    ref: M0-06A
+  human_gate: false
+  review:
+    required: true
+    reviewer: null
+    verdict: null
+    base_sha: null
+    head_sha: null
+    approved_sha: null
+    ci_run: null
+- id: M0-06B
+  milestone: M0
+  title: External contract live access validation
+  type: research
+  status: backlog
+  depends_on:
+  - M0-06A
+  owner: orchestrator
+  goal: Проверить живые тестовые доступы и поведение провайдеров перед соответствующими адаптерами.
+  inputs:
+  - docs/EXTERNAL_CONTRACTS.md
+  - тестовые доступы/ключи провайдеров, когда они появятся
+  scope_in:
+  - live-вызовы CYV/Lava/Telegram/Resend
+  - webhook, offer, scopes/limits, SPF/DKIM/DMARC/test send
+  - подтверждение или принятие unknowns из M0-06A
+  scope_out:
+  - production adapters
+  - production keys
+  deliverables:
+  - обновлённый inventory с результатами live-проверок
+  - evidence тестовых доступов
+  acceptance:
+  - Тестовые ключи/доступы CYV/Lava/Telegram/email проверены; webhook/offer/SPF/DKIM/DMARC/test send подтверждены.
+  - Все неизвестные §16.2–16.4 закрыты или явно приняты как блокеры; никаких production claims.
+  - Результаты сохранены в inventory/evidence; секреты не в репозитории.
   tests:
   - manual test calls с сохранёнными результатами
   evidence: []
-  risk: нет полного контракта; нет тестового доступа; trial disable не подтверждён
-  write_scope: []
+  risk: доступы могут быть ограничены по времени или отсутствовать; это блокирует соответствующие adapter-этапы
+  write_scope:
+  - docs/EXTERNAL_CONTRACTS.md
   critical: true
   blocked_reason: null
   history: []
