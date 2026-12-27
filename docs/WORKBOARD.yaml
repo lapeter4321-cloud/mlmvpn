@@ -661,6 +661,7 @@ packages:
   - drizzle/
   - package.json
   - pnpm-lock.yaml
+  - pnpm-workspace.yaml
   critical: true
   blocked_reason: null
   history:
