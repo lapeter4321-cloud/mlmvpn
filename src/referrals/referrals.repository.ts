@@ -8,7 +8,7 @@ import { eq, sql } from 'drizzle-orm';
 import type { Database } from '../db/database.service.js';
 import { DatabaseService } from '../db/database.service.js';
 import { users } from '../users/schema.js';
-import { referralEdges, referralHistory } from './schema.js';
+import { referralEdges, referralHistory, referralLinks } from './schema.js';
 
 type ReferralTransaction = Parameters<Parameters<Database['transaction']>[0]>[0];
 
@@ -100,6 +100,9 @@ export class ReferralRepository {
       .from(referralEdges)
       .where(eq(referralEdges.parentId, accountId));
 
+    await tx
+      .delete(referralLinks)
+      .where(eq(referralLinks.accountId, accountId));
     await tx.insert(referralHistory).values({
       accountId,
       previousParentId: edge?.parentId ?? null,
@@ -127,7 +130,11 @@ export class ReferralRepository {
     }
   }
 
-  private async lockForest(tx: ReferralTransaction): Promise<void> {
+  /**
+   * Shared with link issuance so it serializes with account deletion and
+   * cannot leave a live token behind for a just-deleted account.
+   */
+  async lockForest(tx: ReferralTransaction): Promise<void> {
     await tx.execute(
       sql`select pg_advisory_xact_lock(hashtext('mlmvpn:referral-forest')::bigint)`,
     );
