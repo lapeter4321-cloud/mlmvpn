@@ -51,17 +51,19 @@ export class OidcAccountLinker extends OidcAccountResolver {
     }
     const telegramUserId = requireTelegramUserId(profile);
 
-    if (context.linkTo) {
-      return this.users.linkTelegramIdentity(
-        context.linkTo.id,
-        profile.subject,
-        telegramUserId,
-      );
-    }
+    const user = context.linkTo
+      ? await this.users.linkTelegramIdentity(
+          context.linkTo.id,
+          profile.subject,
+          telegramUserId,
+        )
+      : await this.users.findOrCreateTelegramUser(
+          profile.subject,
+          telegramUserId,
+        );
 
-    return this.users.findOrCreateTelegramUser(
-      profile.subject,
-      telegramUserId,
-    );
+    // A deleted Telegram account is terminal: its identity stays attached to
+    // the deleted row, so it must not sign in and must not create a second row.
+    return user.status === 'active' ? user : null;
   }
 }
