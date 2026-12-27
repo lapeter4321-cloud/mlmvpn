@@ -29,6 +29,10 @@ export class AccountDeletionService {
     });
 
     await this.database.db.transaction(async (tx) => {
+      // Take the referral forest lock before touching the account row. A
+      // concurrent attach takes the same lock before inserting referral FKs;
+      // the opposite order could deadlock on the users row/key-share lock.
+      await this.referrals.removeAccountInTransaction(tx, userId);
       const [deleted] = await tx
         .update(users)
         .set({
@@ -44,7 +48,6 @@ export class AccountDeletionService {
       await tx
         .delete(externalIdentities)
         .where(eq(externalIdentities.userId, userId));
-      await this.referrals.removeAccountInTransaction(tx, userId);
       await this.outbox.add(tx, {
         topic: ACCOUNT_DELETED_TOPIC,
         payload,

@@ -503,6 +503,32 @@ describe('M1-02 auth: official Nest authentication/authorization in AppModule', 
     expect(historyByAccount.get(grandchild.id)).toBeUndefined();
   });
 
+  test('concurrent referral attach and account deletion do not deadlock or keep a deleted parent', async () => {
+    const jar = new CookieJar();
+    await loginWithMagicLink(jar, 'referral-race-parent@example.test');
+    const parent = await me(jar);
+    const child = await usersRepository.createEmailUser(
+      'referral-race-child@example.test',
+    );
+
+    const [attach, deleted] = await Promise.all([
+      referralsRepository
+        .setParent(child.id, parent.id)
+        .then(() => 'attached')
+        .catch(() => 'rejected'),
+      del('/auth/account', jar),
+    ]);
+
+    expect(deleted.status).toBe(204);
+    expect(['attached', 'rejected']).toContain(attach);
+    const edges = await dbService.pool.query(
+      'SELECT account_id, parent_id FROM referral_edges WHERE parent_id = $1',
+      [parent.id],
+    );
+    expect(edges.rowCount).toBe(0);
+    expect((await usersRepository.findById(parent.id))?.status).toBe('deleted');
+  });
+
   test('concurrent explicit Telegram link cannot attach to an account deleted mid-link', async () => {
     const jar = new CookieJar();
     await loginWithMagicLink(jar, 'link-delete-race@example.test');
