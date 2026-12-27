@@ -1801,6 +1801,8 @@ packages:
   - durable outbox event for Lava cancellation contract
   - production outbox store wired in AppModule with relay disabled until M3 Lava cancellation adapter; account.deleted event
     remains durable
+  - outbox schema is applied by the migrate service alongside Drizzle migrations
+  - DB-less unit tests use OUTBOX_STORE=memory; auth/integration/production use Postgres store
   scope_out:
   - Lava subscription cancellation adapter (M3)
   - financial/audit retention implementation (M3+), except the event contract
@@ -1830,6 +1832,9 @@ packages:
   - test/auth/
   - test/users/
   - src/app.module.ts
+  - src/db/migrate.ts
+  - test/helpers/app.mjs
+  - scripts/ci/smoke-start.mjs
   critical: true
   blocked_reason: null
   history:
