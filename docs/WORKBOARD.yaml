@@ -1,7 +1,7 @@
 schema: 1
 project: mlmvpn
 state: active
-updated_at: '2026-12-27'
+updated_at: '2026-12-28'
 current_milestone: M2
 rules:
 - docs/INDEX.md
@@ -2242,7 +2242,7 @@ packages:
   milestone: M2
   title: Qualification engine and history with funding-fact port
   type: feature
-  status: backlog
+  status: in_progress
   depends_on:
   - M2-01
   owner: orchestrator
@@ -2279,7 +2279,19 @@ packages:
   - test/referrals/
   critical: true
   blocked_reason: null
-  history: []
+  history:
+  - from: backlog
+    to: ready
+    at: '2026-12-27'
+    by: owner
+    reason: owner accepted M2 plan
+    ref: 'chat: Принимаю план M2'
+  - from: ready
+    to: in_progress
+    at: '2026-12-28'
+    by: orchestrator
+    reason: started M2-03 qualification engine
+    ref: M2 active
   human_gate: false
   review:
     required: true
