@@ -156,7 +156,14 @@ export class UsersRepository {
     telegramUserId: number,
   ): Promise<User> {
     return this.database.db.transaction(async (tx) => {
-      const [user] = await tx.select().from(users).where(eq(users.id, userId));
+      // Lock the account row: account deletion updates this same row. Without
+      // FOR UPDATE a link can read "active", deletion can commit, and the link
+      // can then attach a fresh Telegram identity to the deleted account.
+      const [user] = await tx
+        .select()
+        .from(users)
+        .where(eq(users.id, userId))
+        .for('update');
       if (!user || user.status !== 'active') {
         throw new NotFoundException('The signed-in account is not available');
       }

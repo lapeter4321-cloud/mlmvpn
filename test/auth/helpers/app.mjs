@@ -16,6 +16,7 @@ const TEST_ENV = {
   AUTH_TRUSTED_ORIGINS: 'https://trusted.example',
   RESEND_API_KEY: randomUUID(),
   MAIL_FROM: 'mlmvpn <no-reply@example.test>',
+  OUTBOX_STORE: 'postgres',
 };
 
 export async function createAuthTestApp({ databaseUrl, telegramIssuer }) {

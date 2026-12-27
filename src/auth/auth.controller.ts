@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -28,6 +29,7 @@ import {
   type MagicLinkRequest,
 } from './auth.schemas.js';
 import type { User } from '../users/user.js';
+import { AccountDeletionService } from './account-deletion.service.js';
 import { UserPolicy } from './user.policy.js';
 
 @Public()
@@ -118,6 +120,8 @@ export class AuthController {
 
 @Controller('auth')
 export class MeController {
+  constructor(private readonly accountDeletion: AccountDeletionService) {}
+
   @Get('me')
   @Authenticate()
   @Can(UserPolicy, 'readSelf')
@@ -127,5 +131,13 @@ export class MeController {
       verifiedLoginEmail: user.verifiedLoginEmail,
       status: user.status,
     };
+  }
+
+  @Delete('account')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Authenticate()
+  @Can(UserPolicy, 'readSelf')
+  async deleteAccount(@CurrentUser() user: User): Promise<void> {
+    await this.accountDeletion.deleteAccount(user.id);
   }
 }
