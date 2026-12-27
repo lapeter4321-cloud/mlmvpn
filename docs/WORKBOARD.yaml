@@ -1687,7 +1687,7 @@ packages:
   milestone: M1
   title: Telegram OIDC and explicit account linking
   type: feature
-  status: in_progress
+  status: done
   depends_on:
   - M1-02
   owner: orchestrator
@@ -1719,7 +1719,16 @@ packages:
   tests:
   - mock OIDC e2e
   - linking/no-auto-merge/conflict tests
-  evidence: []
+  evidence:
+  - 'Existing OIDC e2e: emailless Telegram account by sub, numeric id separate, explicit link only with signed-in session,
+    no auto-merge by verified email, link without session 401.'
+  - Added deleted-account OIDC refusal (403), identity retained and exactly one user; numeric-id conflict (409) with no second
+    identity/user; transactions + unique indexes remain the duplicate guard.
+  - Added OIDC config fail-closed test (missing Telegram credentials) and provider/callback/issuer env; .env.example has local-only
+    placeholders so local boot works without live credentials.
+  - 'Review APPROVE on a33dcf1; PR #42 merged 087962f; CI 52137578001; full suite 162/162; auth/users 48/48.'
+  - 'Live Telegram/HTTPS remains M0-06B; mock-only. Residual low: concurrent numeric-id race may surface 500 instead of mapped
+    409; refusal test checks /auth/me 401 rather than zero session rows.'
   risk: Telegram OIDC live-контракт и HTTPS не проверены; mock может отличаться от провайдера.
   write_scope:
   - src/auth/
@@ -1740,15 +1749,39 @@ packages:
     by: orchestrator
     reason: started Telegram OIDC and explicit linking package
     ref: M0-06B remains the live-provider gate
+  - from: in_progress
+    to: in_review
+    at: '2026-12-27'
+    by: orchestrator
+    reason: deleted OIDC refusal, conflict tests and OIDC config ready for review
+    ref: a33dcf1
+  - from: in_review
+    to: approved
+    at: '2026-12-27'
+    by: m1-03-review
+    reason: APPROVE; no blocking findings
+    ref: a33dcf10ea79fe2ae64a662d00af7415eaf65cd4
+  - from: approved
+    to: merged
+    at: '2026-12-27'
+    by: orchestrator
+    reason: 'PR #42 merged'
+    ref: 087962f38df4d803476579342bc9b58f81ab2cbc
+  - from: merged
+    to: done
+    at: '2026-12-27'
+    by: orchestrator
+    reason: M1-03 Telegram OIDC closed
+    ref: 087962f38df4d803476579342bc9b58f81ab2cbc
   human_gate: false
   review:
     required: true
-    reviewer: null
-    verdict: null
-    base_sha: null
-    head_sha: null
-    approved_sha: null
-    ci_run: null
+    reviewer: m1-03-review
+    verdict: APPROVE
+    base_sha: 28b93c442065c5a84e04b55be1d0b01bcce96a85
+    head_sha: a33dcf10ea79fe2ae64a662d00af7415eaf65cd4
+    approved_sha: a33dcf10ea79fe2ae64a662d00af7415eaf65cd4
+    ci_run: GitHub Actions run 52137578001 (verify/integration/compose success) on a33dcf1
 - id: M1-04
   milestone: M1
   title: Account deletion, session revocation and identity release
