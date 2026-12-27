@@ -2,7 +2,12 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import { and, eq } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service.js';
 import { externalIdentities, users } from './schema.js';
-import { normalizeLoginEmail, type ExternalIdentity, type User } from './user.js';
+import {
+  normalizeBillingEmail,
+  normalizeLoginEmail,
+  type ExternalIdentity,
+  type User,
+} from './user.js';
 
 type UserRow = typeof users.$inferSelect;
 type ExternalIdentityRow = typeof externalIdentities.$inferSelect;
@@ -39,6 +44,19 @@ export class UsersRepository {
       throw new ConflictException('Could not create or find the email account');
     }
     return existing;
+  }
+
+  async setBillingEmail(userId: string, email: string | null): Promise<User> {
+    const normalized = email === null ? null : normalizeBillingEmail(email);
+    const [updated] = await this.database.db
+      .update(users)
+      .set({ billingEmail: normalized })
+      .where(eq(users.id, userId))
+      .returning();
+    if (!updated) {
+      throw new NotFoundException('User not found');
+    }
+    return toUser(updated);
   }
 
   async findIdentity(provider: string, subject: string): Promise<ExternalIdentity | null> {
@@ -194,6 +212,7 @@ function toUser(row: UserRow): User {
   return {
     id: row.id,
     verifiedLoginEmail: row.verifiedLoginEmail,
+    billingEmail: row.billingEmail,
     status: row.status,
   };
 }
