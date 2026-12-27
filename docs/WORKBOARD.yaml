@@ -62,7 +62,8 @@ milestones:
     корнями (DEC-0012/0013).
   - Конкурентные тесты, property-based тесты леса, отсутствие циклов.
   - Staging smoke и приёмка владельца.
-  note: Package plan accepted; M1 done; M0 paused with M0-06B blocked.
+  note: 'M2-02 review found baseline §12.3 gap: new-account registration via referral token is not assigned to any accepted
+    package; M2 cannot close until resolved (proposed M2-05, pending owner approval).'
   owner_accepted_at: '2026-12-27'
   owner_accepted_by: owner
   owner_acceptance_ref: 'chat: Принимаю план M2'
@@ -2144,7 +2145,7 @@ packages:
   milestone: M2
   title: Referral links and explicit attach/reparent
   type: feature
-  status: in_progress
+  status: done
   depends_on:
   - M2-01
   owner: orchestrator
@@ -2172,7 +2173,19 @@ packages:
   tests:
   - e2e attach/reparent
   - link-open-no-mutation tests
-  evidence: []
+  evidence:
+  - One stable referral_links token per account (PK account_id, unique token); migration 0005; issue idempotent under forest
+    lock; URL API_BASE_URL/r/<token>.
+  - GET /referrals/links/:token public read-only validity only (no inviter/PII); POST /referrals/attach authenticated via
+    @Authenticate + ReferralPolicy, revalidates token, explicit attach/reparent via setParent; self 400, cycle 409, unknown/deleted
+    404; no history duplicate for same parent.
+  - Account deletion removes referral link in same transaction; resolve invalid and attach 404; issue serializes with deletion.
+  - 'Tests: 182/182 full; 11 referrals (5 e2e incl. open-no-mutation, attach auth/history, reparent subtree, self/cycle, deleted
+    inviter; 6 repository). CI 52166859025; review APPROVE; PR #59 merged 63a333f.'
+  - 'M2-level gap (major): baseline §12.3/§9.1/§16.4.8 new-account registration via referral token is not implemented or assigned;
+    M2 cannot close until owner approves adding scope/package (proposed M2-05).'
+  - 'Minor: no tests for anonymous link issue, cross-site attach, concurrent issue/delete; public resolve has no rate limit;
+    /r/:token is a future frontend route; truncate relies on FK CASCADE.'
   risk: Открытие ссылки может ошибочно менять связь; нужен явный use case и audit.
   write_scope:
   - src/referrals/
@@ -2193,15 +2206,39 @@ packages:
     by: orchestrator
     reason: started M2-02 referral links and explicit attach/reparent
     ref: M2 active
+  - from: in_progress
+    to: in_review
+    at: '2026-12-27'
+    by: orchestrator
+    reason: referral links, explicit attach/reparent API and tests ready
+    ref: d2c4c98
+  - from: in_review
+    to: approved
+    at: '2026-12-27'
+    by: m2-02-review
+    reason: APPROVE on package; major M2-level registration gap noted outside package
+    ref: d2c4c98d9875f177795bcfdc03b906f24d67bdb5
+  - from: approved
+    to: merged
+    at: '2026-12-27'
+    by: orchestrator
+    reason: 'PR #59 merged'
+    ref: 63a333f07924f456beccaf3c94fb18b633e64f7e
+  - from: merged
+    to: done
+    at: '2026-12-27'
+    by: orchestrator
+    reason: M2-02 referral links closed
+    ref: 63a333f07924f456beccaf3c94fb18b633e64f7e
   human_gate: false
   review:
     required: true
-    reviewer: null
-    verdict: null
-    base_sha: null
-    head_sha: null
-    approved_sha: null
-    ci_run: null
+    reviewer: m2-02-review
+    verdict: APPROVE
+    base_sha: f9e558f620b64943a0190ca92dfb9bfdaa09d27d
+    head_sha: d2c4c98d9875f177795bcfdc03b906f24d67bdb5
+    approved_sha: d2c4c98d9875f177795bcfdc03b906f24d67bdb5
+    ci_run: GitHub Actions run 52166859025 (verify/integration/compose success) on d2c4c98
 - id: M2-03
   milestone: M2
   title: Qualification engine and history with funding-fact port
