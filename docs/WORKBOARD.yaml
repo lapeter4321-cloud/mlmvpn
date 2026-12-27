@@ -2277,6 +2277,7 @@ packages:
   write_scope:
   - src/referrals/
   - test/referrals/
+  - drizzle/
   critical: true
   blocked_reason: null
   history:
