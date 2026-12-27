@@ -1,0 +1,64 @@
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { SignInService } from '@nestjs/authentication';
+import { Outbox } from '@nestjs/outbox';
+import { and, eq } from 'drizzle-orm';
+import { DatabaseService } from '../db/database.service.js';
+import {
+  ACCOUNT_DELETED_TOPIC,
+  accountDeletedSchema,
+} from '../reliability/account-deletion.types.js';
+import { externalIdentities, users } from '../users/schema.js';
+
+@Injectable()
+export class AccountDeletionService {
+  private readonly logger = new Logger(AccountDeletionService.name);
+
+  constructor(
+    private readonly database: DatabaseService,
+    private readonly outbox: Outbox,
+    private readonly signInService: SignInService,
+  ) {}
+
+  async deleteAccount(userId: string): Promise<void> {
+    const deletedAt = new Date();
+    const payload = accountDeletedSchema.parse({
+      userId,
+      deletedAt: deletedAt.toISOString(),
+    });
+
+    await this.database.db.transaction(async (tx) => {
+      const [deleted] = await tx
+        .update(users)
+        .set({
+          status: 'deleted',
+          verifiedLoginEmail: null,
+          billingEmail: null,
+        })
+        .where(and(eq(users.id, userId), eq(users.status, 'active')))
+        .returning({ id: users.id });
+      if (!deleted) {
+        throw new NotFoundException('Active account not found');
+      }
+      await tx
+        .delete(externalIdentities)
+        .where(eq(externalIdentities.userId, userId));
+      await this.outbox.add(tx, {
+        topic: ACCOUNT_DELETED_TOPIC,
+        payload,
+      });
+    });
+
+    this.outbox.notify();
+
+    try {
+      await this.signInService.signOutEverywhere(userId);
+    } catch (error) {
+      // The status gate already invalidates every session; log a failed
+      // cleanup instead of turning a terminal deletion into a failed response.
+      this.logger.error(
+        `Failed to revoke sessions after account deletion for ${userId}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
+  }
+}

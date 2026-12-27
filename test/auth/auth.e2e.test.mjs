@@ -72,6 +72,20 @@ describe('M1-02 auth: official Nest authentication/authorization in AppModule', 
     return req.then((response) => jar.collect(response));
   }
 
+  function del(path, jar, headers = {}) {
+    let req = request(server).delete(path);
+    if (jar.header()) {
+      req = req.set('Cookie', jar.header());
+    }
+    if (headers['Sec-Fetch-Site'] === undefined && headers.Origin === undefined) {
+      req = req.set('Sec-Fetch-Site', 'same-origin');
+    }
+    for (const [name, value] of Object.entries(headers)) {
+      req = req.set(name, value);
+    }
+    return req.then((response) => jar.collect(response));
+  }
+
   async function requestMagicLink(jar, email) {
     const response = await post('/auth/magic-link', jar, { email });
     expect(response.status).toBe(202);
@@ -354,7 +368,95 @@ describe('M1-02 auth: official Nest authentication/authorization in AppModule', 
     expect(response.status).toBe(401);
   });
 
-  test('deleted Telegram account cannot complete OIDC login and keeps the identity attached', async () => {
+  test('account deletion requires an active session', async () => {
+    const response = await del('/auth/account', new CookieJar());
+    expect(response.status).toBe(401);
+  });
+
+  test('account deletion is terminal, revokes sessions and releases email/Telegram identity', async () => {
+    const jar = new CookieJar();
+    await loginWithMagicLink(jar, 'delete-account@example.test');
+    const user = await me(jar);
+    await usersRepository.setBillingEmail(user.id, 'billing@example.test');
+
+    const secondJar = new CookieJar();
+    await loginWithMagicLink(secondJar, 'delete-account@example.test');
+
+    oidc.setProfile({ sub: 'tg-delete-account', id: 1000000007 });
+    await startOidcLogin(jar, { link: true });
+
+    const deleted = await del('/auth/account', jar);
+    expect(deleted.status).toBe(204);
+    expect(jar.get('__Host-sid')).toBeUndefined();
+    expect((await get('/auth/me', jar)).status).toBe(401);
+    expect((await get('/auth/me', secondJar)).status).toBe(401);
+
+    expect(await usersRepository.findById(user.id)).toMatchObject({
+      status: 'deleted',
+      verifiedLoginEmail: null,
+      billingEmail: null,
+    });
+    expect(
+      await usersRepository.findIdentity('telegram', 'tg-delete-account'),
+    ).toBeNull();
+
+    const sessions = await dbService.pool.query(
+      'SELECT count(*)::int AS count FROM sessions WHERE user_id = $1',
+      [user.id],
+    );
+    expect(sessions.rows[0].count).toBe(0);
+
+    const outbox = await dbService.pool.query(
+      `SELECT payload FROM nest_outbox.messages
+        WHERE topic = 'account.deleted' AND payload->>'userId' = $1`,
+      [user.id],
+    );
+    expect(outbox.rowCount).toBe(1);
+    expect(outbox.rows[0].payload).toMatchObject({ userId: user.id });
+    expect(Number.isNaN(Date.parse(outbox.rows[0].payload.deletedAt))).toBe(false);
+  });
+
+  test('deleted email can register as a separate new account, not the old one', async () => {
+    const oldJar = new CookieJar();
+    await loginWithMagicLink(oldJar, 'released-email@example.test');
+    const oldUser = await me(oldJar);
+    expect((await del('/auth/account', oldJar)).status).toBe(204);
+
+    const newJar = new CookieJar();
+    await loginWithMagicLink(newJar, 'released-email@example.test');
+    const newUser = await me(newJar);
+
+    expect(newUser.id).not.toBe(oldUser.id);
+    expect(newUser.verifiedLoginEmail).toBe('released-email@example.test');
+    expect(await usersRepository.findById(oldUser.id)).toMatchObject({
+      status: 'deleted',
+      verifiedLoginEmail: null,
+    });
+  });
+
+  test('released Telegram identity can register as a new account after deletion', async () => {
+    const oldJar = new CookieJar();
+    oidc.setProfile({ sub: 'tg-reregister', id: 1000000008 });
+    await startOidcLogin(oldJar);
+    const oldUser = await me(oldJar);
+    expect((await del('/auth/account', oldJar)).status).toBe(204);
+
+    const newJar = new CookieJar();
+    oidc.setProfile({ sub: 'tg-reregister', id: 1000000008 });
+    await startOidcLogin(newJar);
+    const newUser = await me(newJar);
+
+    expect(newUser.id).not.toBe(oldUser.id);
+    expect(newUser.verifiedLoginEmail).toBeNull();
+    expect(
+      await usersRepository.findIdentity('telegram', 'tg-reregister'),
+    ).toMatchObject({ userId: newUser.id });
+    expect(await usersRepository.findById(oldUser.id)).toMatchObject({
+      status: 'deleted',
+    });
+  });
+
+  test('an identity still attached to a deleted row cannot complete OIDC login', async () => {
     const firstJar = new CookieJar();
     oidc.setProfile({ sub: 'tg-deleted-oidc', id: 1000000005 });
     await startOidcLogin(firstJar);

@@ -8,6 +8,7 @@ import {
   OidcController,
 } from './auth.controller.js';
 import { DrizzleAuthenticationStore } from './drizzle-authentication.store.js';
+import { AccountDeletionService } from './account-deletion.service.js';
 import { MagicLinkMailer } from './magic-link.handler.js';
 import { OidcAccountLinker } from './oidc-account.linker.js';
 import { SessionAuth } from './session-auth.provider.js';
@@ -23,6 +24,7 @@ import { UserPolicy } from './user.policy.js';
   ],
   providers: [
     SessionAuth,
+    AccountDeletionService,
     MagicLinkMailer,
     OidcAccountLinker,
     DrizzleAuthenticationStore,

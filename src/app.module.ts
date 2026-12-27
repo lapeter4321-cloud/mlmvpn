@@ -8,6 +8,7 @@ import { authModuleOptions, mailModuleOptions } from './auth/auth.config.js';
 import { DatabaseModule } from './db/database.module.js';
 import { EchoController } from './echo/echo.controller.js';
 import { HealthController } from './health/health.controller.js';
+import { ProductionOutboxModule } from './reliability/production-outbox.module.js';
 
 @Module({
   imports: [
@@ -16,6 +17,7 @@ import { HealthController } from './health/health.controller.js';
     AuthenticationModule.forRootAsync({ useFactory: authModuleOptions }),
     AuthorizationModule.forRoot(),
     MailModule.forRootAsync({ useFactory: mailModuleOptions }),
+    ProductionOutboxModule,
     AuthModule,
   ],
   controllers: [EchoController, HealthController],
