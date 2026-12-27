@@ -48,7 +48,7 @@
 | `@nestjs/authorization` | 1.0.0 | **взять как кандидата** | Type-safe policies для API/операторов; entitlement остаётся доменным. |
 | `@nestjs/outbox` | 1.0.1 | **взять как кандидата** | `add(tx)`, relay, retries, DLQ, inbox, leases/fencing; Drizzle/Postgres. Использовать `OutboxTransport` к BullMQ с `jobId = message id`. |
 | `@nestjs/mail` | 1.0.1 | **взять как кандидата** | Транспорты SMTP/Resend/Postmark/SendGrid/SES; шаблоны; интеграция с outbox. |
-| `@nestjs/webhooks` | 1.0.1 | **не брать для Lava** | Пакет ждёт Standard Webhooks/Stripe-схему и webhook-id; у Lava Basic/X-Api-Key и нет универсального event id. Lava webhook делаем тонким endpoint + outbox. |
+| `@nestjs/webhooks` | 1.0.1 | **не брать для Lava** | Пакет ждёт Standard Webhooks/Stripe-схему; у Lava v3 своя `Lava-Signature` (HMAC-SHA256, `t`/`v1`) и `Lava-Event-Id`, но не Standard Webhooks headers/подпись. Lava webhook делаем тонким endpoint + outbox. |
 | `@nestjs/workflows` | 1.0.1 | **не в первой версии** | Долгие процессы с wait/signal/compensation; может пригодиться позже, но не тащить второй оркестратор в первую версию. |
 | `@nestjs/idempotency` | 1.0.1 | **spike, не критический путь** | HTTP-level `Idempotency-Key`; доменная идемпотентность всё равно на БД-ограничениях и командах. |
 | `@nestjs/locks` | 1.0.1 | **не сейчас** | BullMQ Job Schedulers + PostgreSQL advisory locks покрывают наши задачи; не добавлять третий механизм. |
@@ -111,14 +111,14 @@
 | Компонент | Решение | Выбор | Почему |
 |---|---|---|---|
 | Checkout | брать | Lava.top hosted page | Не строить платёжную страницу |
-| Invoice API | писать адаптер | Lava Public API (OpenAPI 3.0.3) | Провайдер-специфичная семантика; типы/контракт — из официальной схемы |
+| Payment API | писать адаптер | Lava Public API 1.24.0 (OpenAPI 3.0.3) | Провайдер-специфичная семантика; типы/контракт — из официальной схемы |
 | Payment intents | писать сами | PostgreSQL | Доменная корреляция до вызова Lava |
-| Webhook Lava | писать endpoint | `rawBody`, auth Basic/X-Api-Key, `webhook_events` | У Lava нет универсального event id; нужна своя корреляция/quarantine |
+| Webhook Lava | писать endpoint | `rawBody`, `Lava-Signature` v3 (HMAC, `t`/`v1`), `webhook_events`, `eventId` | v3 даёт стабильный eventId, но корреляция и quarantine остаются нашими |
 | Webhook inbox | брать | `@nestjs/outbox` inbox + `webhook_events` | Быстрый ACK, raw payload, async processing |
 | Payment Ledger | писать сами | PostgreSQL append-only | Ядро бизнеса; готового нет |
 | Периоды/подписки | писать сами | PostgreSQL + Luxon | Правила baseline; готового нет |
 | Refund/chargeback | писать сами | ledger adjustments | Провайдер-специфичные payloads |
-| Recurring | брать у Lava, коррелировать сами | Lava recurring + наша подписка | Lava делает списание; мы связываем `parentContractId` |
+| Recurring | брать у Lava, коррелировать сами | Lava recurring + наша подписка | Lava делает списание; мы связываем `subscriptionId` и `renewal id` |
 | Reconciliation | писать сами | BullMQ repeatable + Lava API | Нельзя слепо повторять unknown |
 | Idempotency | писать сами для домена | DB unique constraints/command id | `@nestjs/idempotency` можно для HTTP-уровня отдельно |
 | Деньги/валюты | брать примитивы | integer minor units; без float | `dinero.js` не обязателен; важнее тесты и контракт |
@@ -239,7 +239,7 @@
 - **Better Auth** как основную auth-систему (email-required для social; Nest auth лучше ложится на наш User).
 - **Prisma 8** (очень свежий мажор; `@prisma/client` 7.10.1; Drizzle стабильнее для нашего SQL).
 - **BullMQ PostgreSQL backend** (новее и менее проверен; для 10k-проекта без ревьюера не рискуем).
-- **`@nestjs/webhooks` для Lava** (несовпадение auth/модели event id).
+- **`@nestjs/webhooks` для Lava** (Lava v3 использует собственную `Lava-Signature`/`Lava-Event-Id`, а не Standard Webhooks/Stripe-формат).
 - **`@nestjs/workflows`** в первой версии (два оркестратора: BullMQ + outbox уже достаточны).
 - **`@nestjs/observe`** 0.x (подождём 1.0).
 - **Redis 8 как обязательный** (Valkey BSD; managed Redis-compatible допустим).
