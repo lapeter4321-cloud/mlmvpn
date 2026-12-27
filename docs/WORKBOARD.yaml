@@ -1457,7 +1457,7 @@ packages:
   milestone: M1
   title: 'User and account model: email fields, status, identities'
   type: feature
-  status: in_progress
+  status: done
   depends_on:
   - M0-04
   - M0-07
@@ -1490,7 +1490,14 @@ packages:
   tests:
   - unit + integration PostgreSQL
   - auth/store regression
-  evidence: []
+  evidence:
+  - 'M1-01 complete: billing_email nullable/non-unique and never a login; verified_login_email unique; only active/deleted;
+    external identities unchanged.'
+  - Migration 0003 adds billing_email and users_status_check; DB check rejects blocked; normalization trim/NFC/lowercase;
+    setBillingEmail/clear/missing-user tests.
+  - 'Auth/users: 6 suites/41 tests; full suite 155/155; review APPROVE by m1-01-review; PR #34 merged 50f8a04; CI 52129652492.'
+  - Billing-email format validation at use cases and deleted-account handling remain M1-02/M1-04/M3; direct SQL can bypass
+    app normalization as in M0-04.
   risk: Расширение users может затронуть M0-04 OIDC resolver; нельзя менять business rules silently.
   write_scope:
   - src/users/
@@ -1513,15 +1520,39 @@ packages:
     by: orchestrator
     reason: started M1-01 after M1 plan activation
     ref: DEC-0026
+  - from: in_progress
+    to: in_review
+    at: '2026-12-27'
+    by: orchestrator
+    reason: account model and tests ready for review
+    ref: ec5503d
+  - from: in_review
+    to: approved
+    at: '2026-12-27'
+    by: m1-01-review
+    reason: APPROVE; minor validation/deleted-status follows are non-blocking
+    ref: ec5503d870d39aef8cb247a4062dd69bb27b6d0b
+  - from: approved
+    to: merged
+    at: '2026-12-27'
+    by: orchestrator
+    reason: 'PR #34 merged'
+    ref: 50f8a04c6e672363c4c3f338aabb64875cab2b69
+  - from: merged
+    to: done
+    at: '2026-12-27'
+    by: orchestrator
+    reason: M1-01 account model closed
+    ref: 50f8a04c6e672363c4c3f338aabb64875cab2b69
   human_gate: false
   review:
     required: true
-    reviewer: null
-    verdict: null
-    base_sha: null
-    head_sha: null
-    approved_sha: null
-    ci_run: null
+    reviewer: m1-01-review
+    verdict: APPROVE
+    base_sha: 3bfb72c26f5c6c96144af962778bef77559c80b5
+    head_sha: ec5503d870d39aef8cb247a4062dd69bb27b6d0b
+    approved_sha: ec5503d870d39aef8cb247a4062dd69bb27b6d0b
+    ci_run: GitHub Actions run 52129652492 (verify/integration/compose success) on ec5503d
 - id: M1-02
   milestone: M1
   title: 'Auth production wiring: magic link/code, sessions, CSRF, mail/outbox'
