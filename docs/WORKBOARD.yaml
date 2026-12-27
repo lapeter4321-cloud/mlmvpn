@@ -1920,7 +1920,7 @@ packages:
   milestone: M1
   title: Rate limiting, auth hardening and local staging smoke
   type: hardening
-  status: backlog
+  status: in_progress
   depends_on:
   - M1-02
   - M1-03
@@ -1964,9 +1964,22 @@ packages:
   - test/auth/
   - scripts/staging/
   - .env.example
+  - src/app.module.ts
   critical: true
   blocked_reason: null
-  history: []
+  history:
+  - from: backlog
+    to: ready
+    at: '2026-12-27'
+    by: owner
+    reason: owner directed to continue after reverting process change
+    ref: 'owner chat: двигаемся дальше'
+  - from: ready
+    to: in_progress
+    at: '2026-12-27'
+    by: orchestrator
+    reason: started auth rate limiting/hardening/staging smoke
+    ref: M1-05
   human_gate: false
   review:
     required: true
