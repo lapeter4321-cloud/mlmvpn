@@ -2039,7 +2039,7 @@ packages:
   milestone: M2
   title: Referral forest model, history and deletion cleanup
   type: feature
-  status: in_progress
+  status: done
   depends_on:
   - M1-04
   owner: orchestrator
@@ -2071,7 +2071,18 @@ packages:
   tests:
   - unit/integration referral forest
   - concurrency and property-based tests
-  evidence: []
+  evidence:
+  - Adjacency-list referral_edges (account_id PK, nullable parent) + append-only referral_history; migration 0004; self check;
+    PII not stored.
+  - Cycle/descendant check via recursive CTE from new parent (checks account_id OR parent_id); global transaction advisory
+    lock serializes attach/reparent/delete.
+  - Reparent preserves subtree; account deletion removes node, sets direct children roots (detach history), preserves subtrees;
+    M1-04 deletion now takes referral lock before users UPDATE to avoid lock-order deadlock with attach FK checks.
+  - 'Tests: 177/177 full; auth 49/49; referrals 6/6 with concurrent opposite reparents and seeded-random acyclic property
+    sequence. CI 52161036394 success; review APPROVE on 21fa03f; PR #56 merged 745e0e0.'
+  - 'Residual minor: deletion branch with own parent untested; no DB CHECK on referral_history.action/append-only trigger;
+    active check precedes cleanup (HTTP unreachable for missing userId); advisory lock key is 32-bit hashtext; FK RESTRICT
+    future retention must handle history.'
   risk: Конкурентные reparent/delete — критический путь; без транзакционных инвариантов возможен цикл.
   write_scope:
   - src/referrals/
@@ -2096,15 +2107,39 @@ packages:
     by: orchestrator
     reason: started M2-01 referral forest
     ref: M2 activation
+  - from: in_progress
+    to: in_review
+    at: '2026-12-27'
+    by: orchestrator
+    reason: referral forest, history, deletion cleanup and tests ready
+    ref: 21fa03f
+  - from: in_review
+    to: approved
+    at: '2026-12-27'
+    by: m2-01-review
+    reason: APPROVE; no blocking findings
+    ref: 21fa03f8dcf6014f8b8b92f8c3053f64e744c890
+  - from: approved
+    to: merged
+    at: '2026-12-27'
+    by: orchestrator
+    reason: 'PR #56 merged'
+    ref: 745e0e005b61337214c7805b1ffb6fa618a65493
+  - from: merged
+    to: done
+    at: '2026-12-27'
+    by: orchestrator
+    reason: M2-01 referral forest closed
+    ref: 745e0e005b61337214c7805b1ffb6fa618a65493
   human_gate: false
   review:
     required: true
-    reviewer: null
-    verdict: null
-    base_sha: null
-    head_sha: null
-    approved_sha: null
-    ci_run: null
+    reviewer: m2-01-review
+    verdict: APPROVE
+    base_sha: 06090387c38a52106a74cc9ed32b94b8c44f6676
+    head_sha: 21fa03f8dcf6014f8b8b92f8c3053f64e744c890
+    approved_sha: 21fa03f8dcf6014f8b8b92f8c3053f64e744c890
+    ci_run: GitHub Actions run 52161036394 (verify/integration/compose success) on 21fa03f
 - id: M2-02
   milestone: M2
   title: Referral links and explicit attach/reparent
