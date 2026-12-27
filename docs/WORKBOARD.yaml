@@ -527,7 +527,7 @@ packages:
   milestone: M0
   title: 'Auth spike: official Nest auth/authorization'
   type: spike
-  status: backlog
+  status: in_progress
   depends_on:
   - M0-03
   - M0-06A
@@ -562,7 +562,19 @@ packages:
   - pnpm-lock.yaml
   critical: true
   blocked_reason: null
-  history: []
+  history:
+  - from: backlog
+    to: ready
+    at: '2026-12-27'
+    by: owner
+    reason: owner selected M0-04 as next package
+    ref: owner chat 2026-12-27
+  - from: ready
+    to: in_progress
+    at: '2026-12-27'
+    by: orchestrator
+    reason: started auth spike
+    ref: M0-04
   human_gate: false
   review:
     required: true
@@ -572,6 +584,13 @@ packages:
     head_sha: null
     approved_sha: null
     ci_run: null
+  inputs:
+  - docs/ARCHITECTURE_BASELINE.md §12.3, §16.4, §17
+  - docs/DECISIONS.md DEC-0017, DEC-0018
+  - docs/BUILD_VS_BUY.md §3/§4 auth
+  - docs/EXTERNAL_CONTRACTS.md §4 Telegram
+  - https://docs.nestjs.com/security/authentication (package 1.1.0)
+  - https://docs.nestjs.com/security/authorization (package 1.0.0)
 - id: M0-05
   milestone: M0
   title: 'Reliability spike: outbox, mail, BullMQ'

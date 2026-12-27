@@ -12,10 +12,10 @@
 
 | Статус | Пакетов |
 | --- | ---: |
-| backlog | 3 |
+| backlog | 2 |
 | blocked | 1 |
 | ready | 0 |
-| in_progress | 0 |
+| in_progress | 1 |
 | in_review | 0 |
 | changes_requested | 0 |
 | approved | 0 |
@@ -31,7 +31,7 @@
 | M0-01 | M0 | Repository and documentation foundation | done | M0-00 | APPROVE |
 | M0-02 | M0 | Environment, CI and secrets baseline | done | M0-01 | APPROVE |
 | M0-03 | M0 | Core runtime spike | done | M0-02 | APPROVE |
-| M0-04 | M0 | Auth spike: official Nest auth/authorization | backlog | M0-03, M0-06A, M0-07 | — |
+| M0-04 | M0 | Auth spike: official Nest auth/authorization | in_progress | M0-03, M0-06A, M0-07 | — |
 | M0-05 | M0 | Reliability spike: outbox, mail, BullMQ | backlog | M0-03, M0-06A | — |
 | M0-06A | M0 | External contract inventory — public sources | done | M0-02 | APPROVE |
 | M0-06B | M0 | External contract live access validation | blocked | M0-06A | — |
@@ -44,7 +44,7 @@
 
 ## В работе (in_progress)
 
-- нет
+- M0-04 — Auth spike: official Nest auth/authorization (owner: orchestrator; с 2026-12-27)
 
 ## На ревью (in_review)
 
@@ -56,6 +56,5 @@
 
 ## Следующие eligible пакеты
 
-- M0-04 — Auth spike: official Nest auth/authorization (backlog; зависимости выполнены)
 - M0-05 — Reliability spike: outbox, mail, BullMQ (backlog; зависимости выполнены)
 - M0-10 — Staging, secrets and deployment skeleton (backlog; зависимости выполнены)
