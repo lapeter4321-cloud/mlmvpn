@@ -1786,7 +1786,7 @@ packages:
   milestone: M1
   title: Account deletion, session revocation and identity release
   type: feature
-  status: in_progress
+  status: done
   depends_on:
   - M1-01
   - M1-03
@@ -1823,7 +1823,22 @@ packages:
   tests:
   - e2e deletion/session revocation/identity release
   - outbox event and new-registration tests
-  evidence: []
+  evidence:
+  - 'DELETE /auth/account: authenticated active user only, CSRF-protected, 204; user becomes terminal deleted; verified_login_email,
+    billing_email cleared; Telegram identities deleted; current/other sessions revoked and cookie cleared; outbox account.deleted
+    event with userId/deletedAt.'
+  - account.deleted is written in the same transaction as deletion; relay is disabled until M3's Lava cancellation adapter;
+    message remains durable in nest_outbox.messages.
+  - Production outbox store wired in AppModule; migrate service applies outbox schema; fresh DB production API boots. DB-less
+    unit tests use OUTBOX_STORE=memory; auth/integration/production use Postgres store.
+  - 'Review initially CHANGES_REQUESTED: explicit Telegram link raced deletion and could attach to a deleted row. Fixed by
+    SELECT ... FOR UPDATE in linkTelegramIdentity; deterministic 2s trigger regression test proves identity released; re-review
+    APPROVE on 076ecda.'
+  - 'PR #45 merged f707059; CI 52145915733; full suite 168/168; auth/users 53/53; health/echo/openapi/swagger pass without
+    Postgres; production fresh DB /health 200.'
+  - 'Residual low: OUTBOX_STORE=memory test seam can bypass durability guard if set in production; magic links/codes/OIDC
+    states are not explicitly deleted (they expire; old links create a new account, not access to deleted); signOutEverywhere
+    failure is logged while status-gate still blocks access; actual Lava cancellation remains M3.'
   risk: Смешивание с financial retention/Lava cancellation; без M3 удаление не считается production-готовым.
   write_scope:
   - src/auth/
@@ -1850,15 +1865,57 @@ packages:
     by: orchestrator
     reason: started account deletion/session revocation/identity release package
     ref: M1-03/M0-13 done; M0-06B remains live-provider gate
+  - from: in_progress
+    to: in_review
+    at: '2026-12-27'
+    by: orchestrator
+    reason: account deletion, sessions, identity release, outbox event ready for review
+    ref: 823b3bd
+  - from: in_review
+    to: changes_requested
+    at: '2026-12-27'
+    by: m1-04-review
+    reason: explicit Telegram link could attach to an account deleted mid-link; serialize link with deletion
+    ref: 823b3bd
+  - from: changes_requested
+    to: in_progress
+    at: '2026-12-27'
+    by: orchestrator
+    reason: added users row FOR UPDATE in linkTelegramIdentity and deterministic race regression test
+    ref: 076ecda
+  - from: in_progress
+    to: in_review
+    at: '2026-12-27'
+    by: orchestrator
+    reason: race fix and regression test ready for re-review
+    ref: 076ecda
+  - from: in_review
+    to: approved
+    at: '2026-12-27'
+    by: m1-04-review
+    reason: APPROVE; race closed; no blocking findings
+    ref: 076ecda7fb2356003369a8e39882db1e209eee6d
+  - from: approved
+    to: merged
+    at: '2026-12-27'
+    by: orchestrator
+    reason: 'PR #45 merged'
+    ref: f707059fad3aacf00b2af01354843fd11d18ae5b
+  - from: merged
+    to: done
+    at: '2026-12-27'
+    by: orchestrator
+    reason: M1-04 account deletion closed
+    ref: f707059fad3aacf00b2af01354843fd11d18ae5b
   human_gate: false
   review:
     required: true
-    reviewer: null
-    verdict: null
-    base_sha: null
-    head_sha: null
-    approved_sha: null
-    ci_run: null
+    reviewer: m1-04-review
+    verdict: APPROVE
+    base_sha: 624b7d124d8b962de71c127e42adaba9b901a513
+    head_sha: 076ecda7fb2356003369a8e39882db1e209eee6d
+    approved_sha: 076ecda7fb2356003369a8e39882db1e209eee6d
+    ci_run: GitHub Actions run 52145915733 (verify/integration/compose success) on 076ecda
 - id: M1-05
   milestone: M1
   title: Rate limiting, auth hardening and local staging smoke
