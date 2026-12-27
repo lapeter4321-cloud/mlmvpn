@@ -5,6 +5,7 @@ import { eq } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service.js';
 import { users } from '../users/schema.js';
 import { ReferralRepository } from './referrals.repository.js';
+import { ReferralService } from './referrals.service.js';
 import { referralLinks } from './schema.js';
 
 export interface ReferralLink {
@@ -16,7 +17,8 @@ export interface ReferralLink {
 export class ReferralLinkService {
   constructor(
     private readonly database: DatabaseService,
-    private readonly referrals: ReferralRepository,
+    private readonly linksRepository: ReferralRepository,
+    private readonly referrals: ReferralService,
   ) {}
 
   /**
@@ -25,7 +27,7 @@ export class ReferralLinkService {
    */
   async issue(accountId: string): Promise<ReferralLink> {
     return this.database.db.transaction(async (tx) => {
-      await this.referrals.lockForest(tx);
+      await this.linksRepository.lockForest(tx);
       const [account] = await tx
         .select({ status: users.status })
         .from(users)
