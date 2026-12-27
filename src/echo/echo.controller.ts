@@ -1,4 +1,5 @@
 import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
+import { Public } from '@nestjs/authentication';
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   echoRequestSchema,
@@ -7,6 +8,7 @@ import {
   type EchoResponse,
 } from './echo.schema.js';
 
+@Public()
 @ApiTags('echo')
 @Controller('echo')
 export class EchoController {

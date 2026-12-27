@@ -35,7 +35,16 @@ VALKEY_URL=redis://valkey:6379
 
 AUTH_SECRET=$AUTH_SECRET
 
-# M1/M0-06B provider credentials remain empty until a public staging exists.
+# M1 local staging: auth/OIDC placeholders keep the API bootable; live Telegram
+# and Resend credentials remain M0-06B. Local magic-link mail is written to the
+# maildata volume as .eml files (never outbox, never logs).
+AUTH_TRUSTED_ORIGINS=https://localhost:8443
+TELEGRAM_OIDC_CLIENT_ID=local-staging-placeholder
+TELEGRAM_OIDC_CLIENT_SECRET=local-staging-placeholder
+TELEGRAM_OIDC_ISSUER=https://oauth.telegram.org
+MAIL_TRANSPORT=file
+MAIL_FILE_DIRECTORY=/app/mail
+MAIL_FROM=no-reply@mlmvpn.local
 RESEND_API_KEY=
 EOF
 chmod 600 "$ENV_FILE"

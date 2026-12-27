@@ -16,7 +16,13 @@ export const envSchema = z.object({
   TELEGRAM_BOT_TOKEN: z.string().optional(),
   TELEGRAM_OIDC_CLIENT_ID: z.string().optional(),
   TELEGRAM_OIDC_CLIENT_SECRET: z.string().optional(),
+  TELEGRAM_OIDC_ISSUER: z.url().optional(),
+  AUTH_TRUSTED_ORIGINS: z.string().optional(),
   RESEND_API_KEY: z.string().optional(),
+  RESEND_BASE_URL: z.url().optional(),
+  MAIL_FROM: z.string().trim().min(1).optional(),
+  MAIL_TRANSPORT: z.enum(['resend', 'file']).default('resend'),
+  MAIL_FILE_DIRECTORY: z.string().trim().min(1).optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;

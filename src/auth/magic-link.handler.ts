@@ -1,38 +1,50 @@
+import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import {
   AuthenticationRegistry,
   MagicLinkHandler,
   type MagicLink,
 } from '@nestjs/authentication';
+import { html, Mailer } from '@nestjs/mail';
 import { UsersRepository } from '../users/users.repository.js';
 import { normalizeLoginEmail } from '../users/user.js';
 
 /**
- * Spike-only delivery seam. M0-05 replaces it with @nestjs/mail/Resend; tests
- * read the captured link and code from this sink.
+ * Production delivery of magic links. The raw token stays out of the outbox
+ * (DEC-0027); Mailer handles retries and Resend idempotency.
  */
-@Injectable()
-export class AuthMailSink {
-  readonly messages: MagicLink[] = [];
-
-  record(link: MagicLink): void {
-    this.messages.push(link);
-  }
-}
-
 @Injectable()
 export class MagicLinkMailer extends MagicLinkHandler {
   constructor(
     private readonly users: UsersRepository,
-    private readonly sink: AuthMailSink,
+    private readonly mailer: Mailer,
     registry: AuthenticationRegistry,
   ) {
     super();
     registry.registerHandler('magicLink', this);
   }
 
-  send(link: MagicLink): void {
-    this.sink.record(link);
+  async send(link: MagicLink): Promise<void> {
+    const text = [
+      'Sign in to mlmvpn:',
+      '',
+      link.url,
+      ...(link.code ? ['', `Code: ${link.code}`] : []),
+      '',
+      'The link and code are single-use. If you did not request this, ignore this email.',
+    ].join('\n');
+    const body = html`<p>Sign in to mlmvpn:</p>
+<p><a href="${link.url}">Open sign-in link</a></p>
+${link.code ? html`<p>Code: <strong>${link.code}</strong></p>` : ''}
+<p>The link and code are single-use. If you did not request this, ignore this email.</p>`;
+
+    await this.mailer.send({
+      to: link.email,
+      subject: 'Sign in to mlmvpn',
+      html: body,
+      text,
+      idempotencyKey: createHash('sha256').update(link.url).digest('hex'),
+    });
   }
 
   async resolveUser(email: string) {

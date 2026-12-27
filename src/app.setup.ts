@@ -1,6 +1,7 @@
 import process from 'node:process';
 import { StandardSchemaValidationPipe, type INestApplication } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { readTrustedOrigins } from './auth/auth.config.js';
 
 export interface ConfigureAppOptions {
   swagger?: boolean;
@@ -8,6 +9,7 @@ export interface ConfigureAppOptions {
 
 export function configureApp(app: INestApplication, options: ConfigureAppOptions = {}): void {
   app.useGlobalPipes(new StandardSchemaValidationPipe());
+  app.enableCsrfProtection({ trustedOrigins: readTrustedOrigins() });
 
   const swaggerEnabled = options.swagger ?? process.env.NODE_ENV !== 'production';
   if (!swaggerEnabled) {
