@@ -1,7 +1,9 @@
 import { sql } from 'drizzle-orm';
 import {
+  boolean,
   check,
   index,
+  integer,
   pgTable,
   text,
   timestamp,
@@ -52,6 +54,62 @@ export const referralLinks = pgTable('referral_links', {
   token: text('token').notNull().unique(),
   createdAt: createdAt(),
 });
+
+/**
+ * Current qualification result for an active account. Deleted accounts have
+ * no row: Q(u) requires A(u), and deletion removes the node from the graph.
+ */
+export const accountQualification = pgTable(
+  'account_qualification',
+  {
+    accountId: uuid('account_id')
+      .primaryKey()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    qualified: boolean('qualified').notNull(),
+    reason: text('reason', {
+      enum: ['paid_period', 'qualified_referrals', 'no_qualified_basis'],
+    }).notNull(),
+    paidActive: boolean('paid_active').notNull(),
+    qualifiedDirectReferrals: integer('qualified_direct_referrals').notNull(),
+    evaluatedAt: timestamp('evaluated_at', { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    index('account_qualification_qualified_idx').on(table.qualified),
+  ],
+);
+
+/**
+ * Immutable qualification history: result, reason, input snapshot and time.
+ * Deleted-account rows use the inactive reason; history is retained.
+ */
+export const qualificationHistory = pgTable(
+  'qualification_history',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    accountId: uuid('account_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    qualified: boolean('qualified').notNull(),
+    reason: text('reason', {
+      enum: [
+        'paid_period',
+        'qualified_referrals',
+        'no_qualified_basis',
+        'inactive',
+      ],
+    }).notNull(),
+    paidActive: boolean('paid_active').notNull(),
+    qualifiedDirectReferrals: integer('qualified_direct_referrals').notNull(),
+    evaluatedAt: timestamp('evaluated_at', { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index('qualification_history_account_id_idx').on(table.accountId),
+    index('qualification_history_evaluated_at_idx').on(table.evaluatedAt),
+  ],
+);
 
 /**
  * Append-only referral audit. Account IDs are internal identifiers; personal

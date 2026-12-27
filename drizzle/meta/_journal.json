@@ -43,6 +43,13 @@
       "when": 1798402797140,
       "tag": "0005_referral_links",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798405780324,
+      "tag": "0006_qualification",
+      "breakpoints": true
     }
   ]
 }
