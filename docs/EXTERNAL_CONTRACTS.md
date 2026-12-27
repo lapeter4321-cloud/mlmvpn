@@ -4,58 +4,65 @@
 **Дата снимка:** 2026-12-27.
 **Правило:** здесь только публичные источники и явно помеченные unknowns. Ни один endpoint не считается production-контрактом без подтверждения в M0-06B и интеграционного теста. Секреты и ключи в документ не попадают.
 
-## 1. Источники
+## 1. Источники и версии
 
-- **CYV:** [Partner API (official)](https://createyourvpn.com/academy/partner-api), [публичная Postman-коллекция](https://documenter.getpostman.com/view/57492368/2sBYAq1Dvf#efb24ad1-da9c-442c-9855-e9b4baf27cb9), локальные снимки [api CYV.md](<C:/mlmvpn/api CYV.md>) и [api CYV (2).md](<C:/mlmvpn/api CYV (2).md>).
-- **Lava:** официальная документация Lava.top Public API (OpenAPI 3.0.3, версия 1.23.8), [developers.lava.top](https://developers.lava.top/en), [gate.lava.top/docs](https://gate.lava.top/docs); подробности в [ARCHITECTURE_BASELINE.md](<C:/mlmvpn/docs/ARCHITECTURE_BASELINE.md>) §8.
-- **Telegram:** [Log In With Telegram (OIDC)](https://core.telegram.org/bots/telegram-login), [Bot API](https://core.telegram.org/bots/api).
-- **Resend:** [документация](https://resend.com/docs), [Add and verify a domain](https://resend.com/docs/add-a-domain), [Create an API key](https://resend.com/docs/create-an-api-key).
+- **CYV:** Partner API v1; [official Partner API](https://createyourvpn.com/academy/partner-api), [публичная Postman-коллекция](https://documenter.getpostman.com/view/57492368/2sBYAq1Dvf#efb24ad1-da9c-442c-9855-e9b4baf27cb9), локальные снимки [api CYV.md](<C:/mlmvpn/api CYV.md>) и [api CYV (2).md](<C:/mlmvpn/api CYV (2).md>). Снимок: 2026-12-27.
+- **Lava:** [живая OpenAPI-спецификация](https://gate.lava.top/docs/documentation.yaml) — OpenAPI 3.0.3, **info.version 1.24.0**; [developers.lava.top](https://developers.lava.top/en), [gate.lava.top/docs](https://gate.lava.top/docs). Снимок: 2026-12-27. Подробности baseline — [ARCHITECTURE_BASELINE.md](<C:/mlmvpn/docs/ARCHITECTURE_BASELINE.md>) §8.
+- **Telegram:** [Log In With Telegram (OIDC/library)](https://core.telegram.org/bots/telegram-login), Bot API 10.5 (2026-11-22), [Bot API](https://core.telegram.org/bots/api). Снимок Login: 2026-12-27.
+- **Resend:** [документация](https://resend.com/docs), [Send Email API](https://resend.com/docs/api-reference/emails/send-email), [Usage Limits](https://resend.com/docs/api-reference/rate-limit), [Runbook домена](https://resend.com/docs/add-a-domain), [API keys](https://resend.com/docs/create-an-api-key). Документация rolling; снимок: 2026-12-27.
 
 ## 2. CYV
 
 ### 2.1 Подтверждено публичными источниками
 
 - Base URL: `https://api.createyourvpn.com/api/v1/partner-api`.
-- Авторизация: `Authorization: Bearer <key>` или `X-API-Key`. Ключ только server-to-server; браузерные заголовки дают `403 browser_forbidden`.
-- Scopes: `config:read`, `users:read`, `users:write`; ключ на тарифе Max, до 5 активных ключей, срок действия 30/90/365 дней или бессрочно.
+- Авторизация: `Authorization: Bearer <key>` или `X-API-Key`; ключ только server-to-server, браузерные заголовки дают `403 browser_forbidden`.
+- Scopes: `config:read`, `users:read`, `users:write`. API работает на тарифе Max; ключей до 5; срок 30/90/365 дней или бессрочно.
 - Лимиты: 120 запросов/мин на ключ; отдельно 10 запросов/мин на `GET /users`; `429 rate_limited` + `Retry-After`.
-- Публичные операции: `GET /me`; чтение/создание/обновление пользователей; `POST /users/{id}/grant`; `POST /users/{id}/subscription/rotate`; удаление через `POST /users/{id}/delete/request` + код в `CYV-Confirmation-Code`; `DELETE /users/{id}`.
+- Операции: `GET /me`; чтение/создание/обновление пользователей; `POST /users/{id}/grant`; `POST /users/{id}/subscription/rotate`; `POST /users/{id}/delete/request` + код в `CYV-Confirmation-Code`; `DELETE /users/{id}`.
 - `POST /users` создаёт пользователя с уже истёкшим сроком; доступ появляется после `grant` или при `activate: true`.
-- `Idempotency-Key` требуется для grant, rotate, delete; публичная страница также упоминает корректировку баланса. Ключ хранится 24 часа; повтор с тем же ключом возвращает сохранённый результат.
-- Ошибки имеют стабильный `error.code`; `402 max_required` при отсутствии активного Max, `403 forbidden_scope`, `409 conflict`, `429 rate_limited`.
-- `users:write` включает изменение баланса и удаление по коду из email; email клиента — часть сценария удаления.
+- `Idempotency-Key`: grant, rotate, delete; официальная страница также упоминает корректировку баланса. Ключ хранится 24 часа; повтор с тем же ключом возвращает сохранённый результат.
+- Ошибки: стабильный `error.code`; `402 max_required`, `403 forbidden_scope`, `409 conflict`, `429 rate_limited`; объект `error`.
+- `users:write` включает изменение баланса и удаление по email-коду.
 
-### 2.2 Unknowns / что проверить в M0-06B
+### 2.2 Unknowns / M0-06B
 
-- Точный срок и дата истечения выданного нам доступа (владелец сообщил: 2 месяца с даты старта; дата старта не зафиксирована).
-- Фактические scopes и лимиты именно нашего ключа (`GET /me`, `key.scopes`, `key.rateLimitPerMinute`).
-- Публичные источники расходятся по числу операций с обязательным `Idempotency-Key` (3 или 4, включая баланс); проверить на тестовом ключе.
+- Точный срок и дата истечения выданного нам двухмесячного доступа; дата старта пока не зафиксирована.
+- Фактические scopes/лимиты нашего ключа (`GET /me`, `key.scopes`, `key.rateLimitPerMinute`).
+- Расхождение публичных источников: 3 или 4 операции с обязательным `Idempotency-Key` (включая баланс) — проверить на тестовом ключе.
 - Точная механика trial: `activate:true`, срок 5 дней, событие/поле подтверждения активации, способ отключения доступа.
 - Семантика `grant`: назначение плана, повторный grant, продление и перекрытие сроков.
-- `POST /users`: поддержка `Idempotency-Key`, уникальность email, поведение при повторном создании и поиск после timeout.
-- Точные схемы subscription и subscription link; rotate/delete/device limits/статусы.
+- `POST /users`: поддержка `Idempotency-Key`, уникальность email, повторное создание, поиск после timeout.
+- Точные схемы subscription/subscription link; rotate/delete/device limits/статусы.
 - Наличие и контракт CYV webhook (если будем использовать).
-- Нужны тестовые данные: ключ с `config:read/users:read/users:write`, тестовый пользователь, доступ к email для delete-кода.
 
 ## 3. Lava
 
-### 3.1 Подтверждено публичной документацией
+### 3.1 Подтверждено live-спецификацией 1.24.0
 
-- Создание invoice: `POST /api/v3/invoice`; чтение созданного invoice: `GET /api/v2/invoices/{id}`; список invoice: `GET /api/v2/invoices`; подписка: `GET /api/v1/subscriptions/{id}`; продажи: `GET /api/v1/sales/{productId}`.
+- Создание платежа: `POST /api/v3/invoice`; возвращённый `id` — это **payment intent id**, а не invoice id.
+- Актуальные read-методы: `GET /api/v1/payment-intents/{id}`, `GET /api/v1/payment-intents`, `GET /api/v1/payment-intents/search`; подписки — `GET /api/v2/subscriptions/{id}`, `GET /api/v2/subscriptions`, `DELETE /api/v2/subscriptions/{id}`; recurring-списания — `GET /api/v1/renewals`; продукты — `GET /api/v2/products`.
+- Устаревшие группы: `GET /api/v2/invoices/{id}`, `/api/v2/invoices`, `/api/v1/subscriptions/{id}`, `/api/v1/sales/{productId}` помечены deprecated; их заменяют payment-intents/renewals/subscriptions v2.
 - Авторизация API: `X-Api-Key`.
-- Поля `CreateInvoiceV3Request`: `email`, `offerId`, `currency`, `paymentProvider`, `paymentMethod`, `buyerLanguage`, `periodicity`, `clientUtm`, `amount`, `promoCode`, `fullName`, `walletId`, return URLs.
-- Webhook-события: `payment.success`, `payment.failed`, `subscription.recurring.payment.success`, `subscription.recurring.payment.failed`, `subscription.cancelled`, `refund.success`, `chargeback.initiated`.
-- Для платежных событий есть `contractId` и `parentContractId`; recurring-события связываются с подпиской через `parentContractId`.
-- Webhook-аутентификация: HTTP Basic или `X-Api-Key`; конкретный вариант и credentials настраиваются в Lava.
+- Связи: `paymentIntentId` — платёжное намерение; `subscriptionId` — подписка; `firstPaymentIntentId` — первый платёж подписки. Correlation в webhooks v3 идёт через `subscriptionId`/`paymentIntentId`, а не через старые `contractId`/`parentContractId`.
+- **Webhooks v3** — текущий формат; legacy Basic/`X-Api-Key` оставлен для существующих интеграций. v3 использует HMAC-SHA256 `Lava-Signature` (`t=…,v1=…`), окно replay 5 минут и overlapping secret при ротации 24 часа; есть стабильный `Lava-Event-Id` и envelope `version/eventId/eventType/createdAt/data.object`; поддержан `subscription.expired`.
+- Доставка v3: 2xx в течение 10 секунд, redirect не следуется; at-least-once, порядок не гарантируется; retry-интервалы 1m/5m/30m/2h/6h, затем 5×12h (~3 дня).
+- Legacy webhooks: Basic или `X-Api-Key`, старые `eventType`, `contractId`/`parentContractId`; не использовать для новой интеграции без отдельного решения.
 
-### 3.2 Unknowns / что проверить в M0-06B
+### 3.2 Unknowns / M0-06B
 
-- Нет тестового аккаунта/оффера Lava; тестовый offer, `offerId`, валюта, `periodicity`, payment provider/method не подтверждены.
-- Точные webhook credentials, подпись, IP allowlist, ротация секретов; фактический ACK/retry/timeout.
-- Стабильный event ID для отдельных event types; полные payloads refund/chargeback.
-- Доступность API инициирования возврата; фактическая схема `GET /api/v2/invoices/{id}` для V3-контракта.
-- Фактические recurring, failed renewal, cancellation и сдвиг даты после ручной оплаты.
-- Реальный тестовый платёж и получение webhook на публичный HTTPS endpoint.
+- Нет тестового аккаунта/оффера Lava; не подтверждены `offerId`, валюта, `periodicity`, payment provider/method.
+- Точные webhook credentials/secrets, фактическая проверка HMAC и rotation; проверить v3 на реальном тестовом событии.
+- Фактические payloads v3 для payment/renewal/subscription/refund/chargeback; наличие и схема `subscription.expired`.
+- Точный жизненный цикл recurring (failed renewal, cancellation, сдвиг даты после ручной оплаты) на тестовом offer.
+- Доступность API инициирования возврата; реальные тестовые платежи и webhook на публичный HTTPS.
+- Reconciliation через `payment-intents`/`renewals`/`subscriptions v2` вместо старых invoice endpoints.
+
+### 3.3 Расхождение с baseline и follow-up для M3
+
+Текущая спецификация Lava 1.24.0 существенно отличается от baseline §8.2–8.6 и строки `BUILD_VS_BUY.md §4.3/§7`: там описаны `X-Api-Key` webhooks, `contractId`/`parentContractId`, отсутствие универсального event id и 20 повторов; в v3 — HMAC, `eventId`, `subscriptionId`/`paymentIntentId`, другой retry-план и deprecated read-методы.
+
+**Не менять baseline молча.** До M3 необходимо отдельное решение владельца/архитектора: обновить baseline/контрактный раздел под v3, выбрать v3 или legacy и зафиксировать migration/reconciliation. Пока M3 не должен проектироваться по старой схеме §8 как по production-контракту.
 
 ## 4. Telegram
 
@@ -64,47 +71,51 @@
 - Telegram Login поддерживает **OpenID Connect** (Authorization Code Flow, PKCE рекомендуется) и Telegram Login library.
 - Нужен Telegram-бот; в @BotFather → Login Widget регистрируются **Allowed URLs** (origin сайта и redirect URI), выдаются **Client ID** и **Client Secret**.
 - OIDC discovery: `https://oauth.telegram.org/.well-known/openid-configuration`; authorization: `https://oauth.telegram.org/auth`; token: `https://oauth.telegram.org/token`; JWKS: `https://oauth.telegram.org/.well-known/jwks.json`.
-- Scope `openid` обязателен; доступны `profile`, `phone`, `telegram:bot_access`. `id_token` проверяется по подписи, `iss`, `aud` и `exp`.
-- В `id_token` есть `sub` и числовой `id`; baseline требует хранить числовой Telegram ID отдельно от `sub`.
-- Bot API webhook требует публичный HTTPS URL; локальный `localhost` для Telegram webhook не подходит.
+- Scope `openid` обязателен и возвращает `sub/iss/iat/exp`; `profile` добавляет числовой `id`, name/username/picture; `phone` — телефон; `telegram:bot_access` — доступ бота к сообщениям. Для хранения числового Telegram ID отдельно от `sub` нужен scope `profile`.
+- `id_token` проверяется по подписи, `iss`, `aud` (Bot ID), `exp`; Telegram не предоставляет отдельный `userinfo` endpoint.
+- Bot API webhook требует публичный HTTPS URL; локальный `localhost` не подходит.
 
-### 4.2 Что нужно для тестов и unknowns
+### 4.2 Что нужно для тестов
 
-- **Тестовый бот** через @BotFather; имя/username; токен бота (секрет).
-- **Client ID и Client Secret** из BotFather Login Widget для OIDC.
-- **Allowed URLs** и redirect URI; публичный HTTPS для staging/auth callback и вебхука бота.
-- Тестовый Telegram-аккаунт владельца для проверки входа; позже — тестовая операторская группа.
-- Проверить: точный flow (OIDC vs библиотека), набор scopes, валидацию `id_token`/JWKS, привязку Telegram к существующему аккаунту, deep links, webhook updates и идемпотентность.
-- Сейчас ничего из этого не подключаем; для M0-06A достаточно публичных источников.
+- Тестовый бот через @BotFather; имя/username; токен бота (секрет).
+- Client ID и Client Secret из BotFather Login Widget; Allowed URLs и redirect URI.
+- Публичный HTTPS для auth callback и вебхука бота; тестовый Telegram-аккаунт владельца; позже — операторская группа.
+- Проверить: OIDC vs Login library, scopes, `id_token`/JWKS, `profile` scope для numeric ID, linking, deep links, webhook updates и идемпотентность.
+- Сейчас ничего не подключаем; для M0-06A достаточно публичных источников.
 
 ## 5. Resend
 
 ### 5.1 Подтверждено публичной документацией
 
-- Resend отправляет email только с домена, который добавлен и подтверждён в аккаунте; для доставляемости рекомендуется subdomain (например, `notifications.<domain>`).
-- Нужны API key и DNS-записи для верификации домена: SPF, DKIM; DMARC настраивается в DNS и проверяется отдельно.
-- После верификации домена отправка идёт с адреса этого домена/subdomain; несовпадение даёт ошибку домена.
-- Resend предоставляет REST API, SDK, CLI, вебхуки и логи доставки.
+- **Send Email:** `POST https://api.resend.com/emails`, `Authorization: Bearer <RESEND_API_KEY>`, `Content-Type: application/json`. Обязательные поля: `from`, `to`, `subject`; опционально `html`, `text`, `cc`, `bcc`, `reply_to`, `headers`, `tags`, `attachments`, `template`; `to` до 50 адресов; attachments до 40 MB после Base64.
+- **Idempotency-Key** — заголовок для защиты от повторной отправки: ключ на запрос, TTL 24 часа, максимум 256 символов.
+- **Rate limit:** по умолчанию 10 запросов/сек на team (общий для API-ключей); при превышении `429`; есть дневные/месячные квоты и `ratelimit-*`/`retry-after` заголовки. Квоты зависят от тарифа.
+- **Ключи:** Resend API key показывается один раз; можно выбрать permission `Sending access` и ограничить отправку конкретным доменом; production-ключ — только в secret store.
+- **Домен:** Resend отправляет только с добавленного и подтверждённого домена; рекомендуется subdomain (например, `notifications.<domain>`). Нужны DNS-записи DKIM/SPF; DMARC настраивается отдельно. До верификации домена Resend допускает ограниченный тестовый режим (`onboarding@resend.dev` на адреса аккаунта/тестовые адреса), но это не production-отправка.
+- Есть SDK, CLI, webhooks, logs, suppression list, метрики доставки.
 
-### 5.2 Unknowns / что нужно
+### 5.2 Unknowns / M0-06B
 
-- Тестовый API key; аккаунт есть, ключ в работу пока не берём.
+- Тестовый API key; аккаунт есть, ключ пока не берём.
 - Домен/subdomain и DNS-доступы; домен будет выбран позже.
-- Фактические DNS-записи SPF/DKIM/DMARC, регион отправки, From-адрес, тестовая доставка и обработка bounce/complaint.
-- Шаблоны писем и ссылки magic link/код; подпись/срок действия.
-- Решить, нужны ли Resend webhooks для доставки/ошибок.
+- Фактические DNS-записи SPF/DKIM/DMARC, регион отправки, From/subdomain, тестовая доставка и bounce/complaint.
+- Шаблоны magic link/кода, TTL/одноразовость, подпись/ссылка; нужны ли Resend webhooks.
+- Проверить `Sending access` + domain restriction; не использовать production-ключ.
 
 ## 6. Матрица тестовых доступов для M0-06B
 
 | Провайдер | Что нужно | Текущий статус |
 |---|---|---|
-| CYV | Ключ с нужными scopes, дата старта/истечения 2-месячного окна, тестовый пользователь, доступ к email для delete-кода | Доступ есть, но ограничен; ключ не используем |
+| CYV | Ключ с нужными scopes, дата старта/истечения 2-месячного окна, тестовый пользователь, доступ к email для delete-кода | Доступ есть, но ограничен; дата старта не зафиксирована; ключ не используем |
 | Lava | Тестовый аккаунт, offerId, валюта/periodicity/payment method, webhook credentials, тестовый платёж | Доступа пока нет |
-| Telegram | Тестовый бот, токен, Client ID/Secret, Allowed URLs, HTTPS endpoint, тестовый аккаунт | Не настроено; нужно позже |
-| Resend | Тестовый API key, домен/subdomain, DNS-записи SPF/DKIM/DMARC, тестовый получатель | Аккаунт есть; домен позже |
+| Telegram | Тестовый бот, токен, Client ID/Secret, Allowed URLs, HTTPS endpoint, тестовый аккаунт | Не настроено |
+| Resend | Тестовый API key, домен/subdomain, DNS SPF/DKIM/DMARC, тестовый получатель | Аккаунт есть; домен позже |
 
-## 7. Блокеры и следующий шаг
+## 7. Блокеры, gating и следующий шаг
 
-- M0-06A не делает живых вызовов и не требует ключей.
-- M0-06B закрывает unknowns по провайдерам; до этого ни один endpoint не считается production-подтверждённым.
-- M0-06B не блокирует M0-04/M0-05; он нужен перед соответствующими adapter-этапами (CYV — M4, Lava — M3, Telegram — M5/тесты входа, Resend — тесты mail).
+- **M0-06B остаётся пакетом M0.** M0-04/M0-05 могут начинать после M0-06A, но M0 не закрывается и M1 не стартует, пока M0-06B не закрыт (DEC-0019), если владелец отдельно не вынесет live-проверки из M0.
+- **CYV:** live-проверка должна пройти до истечения двухмесячного окна; дата старта неизвестна — нужен ввод владельца. Если окно истечёт до M4, нужно продление или отдельное решение.
+- **Lava:** отсутствие тестового аккаунта/оффера — блокер M0-06B и M3; публичный контракт 1.24.0 уже требует отдельного решения до M3 (§3.3).
+- **Telegram:** отсутствие тестового бота/Allowed URLs/HTTPS — блокер auth-тестов M0-04 и M5; для M0-06A не блокер.
+- **Resend:** отсутствие домена/DNS — блокер полной проверки SPF/DKIM/DMARC и production-отправки; M0-05 может использовать ограниченный тестовый режим, но не production.
+- M0-06A не делает живых вызовов и не требует ключей; M0-06B закрывает unknowns по провайдерам. До этого ни один endpoint не считается production-подтверждённым.
