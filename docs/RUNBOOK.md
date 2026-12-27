@@ -1,6 +1,6 @@
 # RUNBOOK — mlmvpn
 
-**Статус:** создан в M0-02, обновлён в M0-03 и M0-10; дополняется по мере появления окружений и эксплуатации. Не заменяет baseline и решения.
+**Статус:** создан в M0-02, обновлён в M0-03, M0-10 и M1-02; дополняется по мере появления окружений и эксплуатации. Не заменяет baseline и решения.
 **Дата:** 2026-12-24; обновлено 2026-12-27.
 
 ## 1. Локальное окружение
@@ -30,9 +30,10 @@ pnpm services:down   # остановить контейнеры
 - Миграции применяет одноразовый сервис `migrate`; API/worker ждут его успешного завершения. Образ `mlmvpn-runtime:m0-03` собирается из `Dockerfile`; миграционный каталог — `drizzle/`.
 - Локальный `HOST` по умолчанию `127.0.0.1` (без Windows Firewall-запроса); в Compose API задаёт `HOST=0.0.0.0`.
 - `AUTH_SECRET` в Compose имеет локальный дефолт; для любых реальных окружений обязателен override через `.env`/секреты. Пароль `mlmvpn` — только локальная разработка.
+- M1-02 добавил в компоуз auth и локальную файловую почту: `MAIL_TRANSPORT=file`, `.eml` пишутся в named volume `maildata` (`/app/mail`). `TELEGRAM_OIDC_*` в Compose — локальные placeholders; реальные Telegram/Resend остаются M0-06B. Для `pnpm start` вне Compose заполнить `TELEGRAM_OIDC_CLIENT_ID/SECRET` (даже placeholder) и `AUTH_SECRET`: auth-конфиг fail-closed без них.
 - После работы: `pnpm services:down`; если WSL использовался только для mlmvpn и в нём нет чужих контейнеров — `wsl --shutdown`. Не трогать чужие контейнеры (например, `tcp-*`).
 
-### 2.1. Локальный staging (M0-10)
+### 2.1. Локальный staging (M0-10, M1-02)
 
 - Публичный VPS не арендуется (DEC-0025); staging работает локально на машине владельца. Это не публичный staging и не подходит для внешних callback'ов M0-06B (Telegram/Resend/CYV/Lava).
 - Compose-файл: `docker/compose.staging.yml`; project name `mlmvpn-staging`. Наружу опубликован только `127.0.0.1:8443` (Caddy HTTPS); PostgreSQL, Valkey, API и worker портов на хосте не открывают. Caddy 2.11.9 завершает TLS с внутренним CA.
@@ -46,9 +47,17 @@ pnpm services:down   # остановить контейнеры
   bash scripts/staging/down.sh [--volumes]
   ```
 - URL: `https://localhost:8443`. Сертификат Caddy выдан внутренним CA; для `curl` использовать `tmp/staging/caddy-root.crt` (`--cacert`), для браузера — импортировать этот root в доверенные (CurrentUser) или принять предупреждение. Для Windows `curl.exe` нужен `--ssl-no-revoke`; `https://127.0.0.1:8443` не совпадает с сертификатом `localhost`.
+- M1-02 auth/mail: magic link/код и сессии работают через официальный Nest auth; CSRF включён, trusted origin — `https://localhost:8443`; `/health` и `/echo` публичные. Telegram OIDC в локальном staging использует placeholder-креды и не проверяет живого провайдера.
+- Локальная почта: `MAIL_TRANSPORT=file`, письма пишутся в owner-local volume `maildata` (`/app/mail`) как `.eml`; Resend не вызывается, live Resend/домен — M0-06B. Сырые magic-link токены лежат в `.eml` (mode 0644 внутри Docker volume), не в outbox и не в логах; не пересылать эти файлы и не вставлять токены в чат/issue.
+  ```bash
+  export MLMVPN_STAGING_ENV_FILE="$HOME/.config/mlmvpn/staging.env"
+  docker compose -f docker/compose.staging.yml --env-file "$MLMVPN_STAGING_ENV_FILE" exec -T api sh -c 'ls -t /app/mail | head'
+  docker compose -f docker/compose.staging.yml --env-file "$MLMVPN_STAGING_ENV_FILE" exec -T api sh -c 'cat "/app/mail/<file>"'
+  ```
+- `deploy.sh` smoke проверяет только `/health` и `/echo`; auth magic link/CSRF проверяются Jest auth e2e (InMemoryMailTransport) и ручной staging-проверкой. Живой Resend должен быть проверен в M0-06B до production.
 - Deploy/rollback state: `tmp/staging/current-image`, `tmp/staging/previous-image`; rollback переключает image tag и не откатывает схему БД. Повторный deploy того же tag может перезаписать previous тем же образом; это ограничение скелета до появления истории деплоев.
 - `deploy.sh` собирает образ из рабочего дерева и по умолчанию тегирует его коротким git SHA; незакоммиченные изменения не блокируются. Для воспроизводимого staging использовать чистый commit и явный tag.
-- После работы: `down.sh`; named volumes (`mlmvpn-staging_pgdata`, `mlmvpn-staging_valkeydata`, `caddydata`) сохраняются, `down.sh --volumes` удаляет их. Production не затрагивается.
+- После работы: `down.sh`; named volumes (`mlmvpn-staging_pgdata`, `mlmvpn-staging_valkeydata`, `mlmvpn-staging_maildata`, `caddydata`) сохраняются, `down.sh --volumes` удаляет их (включая `.eml`). Production не затрагивается.
 
 ## 3. CI
 

@@ -1557,7 +1557,7 @@ packages:
   milestone: M1
   title: 'Auth production wiring: magic link/code, sessions, CSRF, mail'
   type: feature
-  status: in_progress
+  status: done
   depends_on:
   - M1-01
   - M0-05
@@ -1599,7 +1599,19 @@ packages:
   - e2e auth/CSRF/session store contract (InMemoryMailTransport)
   - health/echo regression with global auth and CSRF
   - local staging smoke
-  evidence: []
+  evidence:
+  - AuthModule, AuthenticationModule, AuthorizationModule and MailModule wiring in AppModule; global guard; CSRF bootstrap;
+    health/echo @Public.
+  - AuthMailSink/AuthSpikeModule removed; magic-link email sent directly via Mailer/ResendTransport with hash idempotency
+    key; raw token not in outbox/logs (DEC-0027).
+  - 'Tests: 158/158 full suite; 44 auth/users; InMemoryMailTransport login/code/CSRF/trusted-origin/sign-out; health/echo
+    regression; mail-config file/resend fail-closed tests.'
+  - 'CI 52134363446 (verify/integration/compose) passed; review APPROVE on 4e1761d; PR #38 merged 659a8c6.'
+  - 'Local staging: API booted with file mail; /health+/echo, /auth/me 401, magic-link 202, .eml with token present in maildata
+    volume; full consume from raw .eml not used as proof (MIME extraction), auth e2e covers login. Live Resend/Telegram remain
+    M0-06B.'
+  - 'Residual low: API_BASE_URL/trusted origins/mail-from fallbacks; .env.example Telegram placeholders still empty; local
+    .eml mode 0644 inside Docker volume (local only).'
   risk: Интеграция auth/mail затрагивает AppModule, env и публичные health/echo; токены не должны попадать в outbox/логи.
   write_scope:
   - src/auth/
@@ -1638,15 +1650,39 @@ packages:
     by: orchestrator
     reason: started auth production wiring; direct Mailer path per DEC-0027
     ref: DEC-0027
+  - from: in_progress
+    to: in_review
+    at: '2026-12-27'
+    by: orchestrator
+    reason: auth wiring, mail, CSRF and tests ready for review
+    ref: 4e1761d
+  - from: in_review
+    to: approved
+    at: '2026-12-27'
+    by: m1-02-review
+    reason: APPROVE; no blocking findings
+    ref: 4e1761d13ab083521381d0870075de1e5f49334f
+  - from: approved
+    to: merged
+    at: '2026-12-27'
+    by: orchestrator
+    reason: 'PR #38 merged'
+    ref: 659a8c6963eb31e4dd13cde76977b9ab830d4435
+  - from: merged
+    to: done
+    at: '2026-12-27'
+    by: orchestrator
+    reason: M1-02 production auth wiring closed
+    ref: 659a8c6963eb31e4dd13cde76977b9ab830d4435
   human_gate: false
   review:
     required: true
-    reviewer: null
-    verdict: null
-    base_sha: null
-    head_sha: null
-    approved_sha: null
-    ci_run: null
+    reviewer: m1-02-review
+    verdict: APPROVE
+    base_sha: 2096403b1b995619a1128871f500cc201a6b9216
+    head_sha: 4e1761d13ab083521381d0870075de1e5f49334f
+    approved_sha: 4e1761d13ab083521381d0870075de1e5f49334f
+    ci_run: GitHub Actions run 52134363446 (verify/integration/compose success) on 4e1761d
 - id: M1-03
   milestone: M1
   title: Telegram OIDC and explicit account linking
