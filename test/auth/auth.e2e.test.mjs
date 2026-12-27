@@ -373,6 +373,19 @@ describe('M1-02 auth: official Nest authentication/authorization in AppModule', 
     expect(response.status).toBe(401);
   });
 
+  test('account deletion rejects a cross-site request without deleting the account', async () => {
+    const jar = new CookieJar();
+    await loginWithMagicLink(jar, 'csrf-delete@example.test');
+    const user = await me(jar);
+
+    const response = await del('/auth/account', jar, {
+      Origin: 'https://evil.example',
+      'Sec-Fetch-Site': 'cross-site',
+    });
+    expect(response.status).toBe(403);
+    expect((await me(jar)).id).toBe(user.id);
+  });
+
   test('account deletion is terminal, revokes sessions and releases email/Telegram identity', async () => {
     const jar = new CookieJar();
     await loginWithMagicLink(jar, 'delete-account@example.test');
