@@ -1786,7 +1786,7 @@ packages:
   milestone: M1
   title: Account deletion, session revocation and identity release
   type: feature
-  status: backlog
+  status: in_progress
   depends_on:
   - M1-01
   - M1-03
@@ -1799,6 +1799,8 @@ packages:
   - session revocation and OIDC login refusal for deleted account
   - release verified_login_email and Telegram identity; new registration is a new account
   - durable outbox event for Lava cancellation contract
+  - production outbox store wired in AppModule with relay disabled until M3 Lava cancellation adapter; account.deleted event
+    remains durable
   scope_out:
   - Lava subscription cancellation adapter (M3)
   - financial/audit retention implementation (M3+), except the event contract
@@ -1827,9 +1829,22 @@ packages:
   - src/reliability/
   - test/auth/
   - test/users/
+  - src/app.module.ts
   critical: true
   blocked_reason: null
-  history: []
+  history:
+  - from: backlog
+    to: ready
+    at: '2026-12-27'
+    by: owner
+    reason: owner directed continuation of M1
+    ref: 'owner chat: делай'
+  - from: ready
+    to: in_progress
+    at: '2026-12-27'
+    by: orchestrator
+    reason: started account deletion/session revocation/identity release package
+    ref: M1-03/M0-13 done; M0-06B remains live-provider gate
   human_gate: false
   review:
     required: true
