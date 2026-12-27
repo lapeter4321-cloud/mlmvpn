@@ -12,10 +12,10 @@
 
 | Статус | Пакетов |
 | --- | ---: |
-| backlog | 2 |
+| backlog | 1 |
 | blocked | 1 |
 | ready | 0 |
-| in_progress | 0 |
+| in_progress | 1 |
 | in_review | 0 |
 | changes_requested | 0 |
 | approved | 0 |
@@ -49,12 +49,12 @@
 | M2-01 | M2 | Referral forest model, history and deletion cleanup | done | M1-04 | APPROVE |
 | M2-02 | M2 | Referral links and explicit attach/reparent | done | M2-01 | APPROVE |
 | M2-03 | M2 | Qualification engine and history with funding-fact port | done | M2-01 | APPROVE |
-| M2-04 | M2 | Qualification recalculation, concurrency/property tests and staging smoke | backlog | M2-02, M2-03, M1-04 | — |
+| M2-04 | M2 | Qualification recalculation, concurrency/property tests and staging smoke | in_progress | M2-02, M2-03, M1-04 | — |
 | M2-05 | M2 | New-account registration through referral token | backlog | M1-02, M1-03, M2-02 | — |
 
 ## В работе (in_progress)
 
-- нет
+- M2-04 — Qualification recalculation, concurrency/property tests and staging smoke (owner: orchestrator; с 2026-12-28)
 
 ## На ревью (in_review)
 
@@ -66,5 +66,4 @@
 
 ## Следующие eligible пакеты
 
-- M2-04 — Qualification recalculation, concurrency/property tests and staging smoke (backlog; зависимости выполнены)
 - M2-05 — New-account registration through referral token (backlog; зависимости выполнены)

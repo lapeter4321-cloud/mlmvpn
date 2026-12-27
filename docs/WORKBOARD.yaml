@@ -2343,7 +2343,7 @@ packages:
   milestone: M2
   title: Qualification recalculation, concurrency/property tests and staging smoke
   type: hardening
-  status: backlog
+  status: in_progress
   depends_on:
   - M2-02
   - M2-03
@@ -2385,7 +2385,19 @@ packages:
   - scripts/staging/
   critical: true
   blocked_reason: null
-  history: []
+  history:
+  - from: backlog
+    to: ready
+    at: '2026-12-27'
+    by: owner
+    reason: owner accepted M2 plan
+    ref: 'chat: Принимаю план M2'
+  - from: ready
+    to: in_progress
+    at: '2026-12-28'
+    by: orchestrator
+    reason: started M2-04 qualification integration
+    ref: M2 active
   human_gate: false
   review:
     required: true
