@@ -95,6 +95,7 @@ const child = spawn(process.execPath, ['dist/main.js'], {
     MAIL_TRANSPORT: process.env.MAIL_TRANSPORT ?? 'file',
     MAIL_FILE_DIRECTORY: process.env.MAIL_FILE_DIRECTORY ?? 'tmp/ci-mail',
     MAIL_FROM: process.env.MAIL_FROM ?? 'no-reply@example.test',
+    OUTBOX_STORE: process.env.OUTBOX_STORE ?? 'memory',
   },
   stdio: ['ignore', 'pipe', 'pipe'],
 });

@@ -1,6 +1,7 @@
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { Logger } from '@nestjs/common';
+import { PostgresOutboxStore, fromDrizzle } from '@nestjs/outbox/postgres';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { Pool } from 'pg';
@@ -20,8 +21,15 @@ async function run(): Promise<void> {
   });
 
   try {
-    await migrate(drizzle(pool), { migrationsFolder });
-    logger.log(`Database migrations applied from ${migrationsFolder}.`);
+    const db = drizzle(pool);
+    await migrate(db, { migrationsFolder });
+    const outbox = new PostgresOutboxStore({ executor: fromDrizzle(db) });
+    const outboxVersions = await outbox.migrate();
+    logger.log(
+      outboxVersions.length > 0
+        ? `Database migrations applied from ${migrationsFolder}; outbox schema applied versions: ${outboxVersions.join(', ')}.`
+        : `Database migrations applied from ${migrationsFolder}; outbox schema is current.`,
+    );
   } finally {
     await pool.end();
   }

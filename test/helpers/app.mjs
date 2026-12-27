@@ -18,6 +18,7 @@ const testEnv = {
   AUTH_TRUSTED_ORIGINS: 'https://trusted.example',
   RESEND_API_KEY: randomUUID(),
   MAIL_FROM: 'mlmvpn <no-reply@example.test>',
+  OUTBOX_STORE: 'memory',
 };
 
 export async function createTestApp(options = {}) {
