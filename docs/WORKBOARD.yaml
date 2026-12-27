@@ -2242,7 +2242,7 @@ packages:
   milestone: M2
   title: Qualification engine and history with funding-fact port
   type: feature
-  status: in_progress
+  status: done
   depends_on:
   - M2-01
   owner: orchestrator
@@ -2272,7 +2272,20 @@ packages:
   tests:
   - unit/property qualification cases
   - history and funding-port fixtures
-  evidence: []
+  evidence:
+  - account_qualification current result + qualification_history append-only (result, reason, paidActive, qualifiedDirectReferrals,
+    evaluatedAt); migration 0006; deleted accounts have no current row and inactive history.
+  - Q = active && (paid fact OR >=3 active qualified direct children); reasons paid_period/qualified_referrals/no_qualified_basis;
+    FundingFactPort explicit token; deterministic fake in tests; no real payments.
+  - Upward recalculation starts at affected node and continues only while Q changes; global forest advisory lock; no fixed
+    depth; history written for every evaluation; roots preserve Q; deleted node does not count.
+  - 'Tests: 189/189 full; qualification 7/7 (paid/unpaid, threshold, intermediate branch stop, propagation stop, deleted node,
+    direct-referral roots, seeded property); CI 52172803303; review APPROVE; PR #64 merged 1e8fa3c.'
+  - 'M2-04 integration required: transaction-scoped engine entry point/atomic mutation+recalc; capture old parent on deletion
+    and recalc its chain; wire QualificationEngine and FundingFactPort provider in app; backfill/batch; real payment port
+    remains M3.'
+  - 'Low residuals: !account history FK edge case; reason-only changes do not propagate; history immutability/reason CHECK
+    only convention; N-transaction backfill under global lock at large scale.'
   risk: Реальные факты оплаты появятся в M3; без явного порта возможна подмена бизнес-истины тестовыми данными.
   write_scope:
   - src/referrals/
@@ -2293,15 +2306,39 @@ packages:
     by: orchestrator
     reason: started M2-03 qualification engine
     ref: M2 active
+  - from: in_progress
+    to: in_review
+    at: '2026-12-28'
+    by: orchestrator
+    reason: qualification engine, history and funding-fact port ready
+    ref: '9101450'
+  - from: in_review
+    to: approved
+    at: '2026-12-28'
+    by: m2-03-review
+    reason: APPROVE; M2-04 integration gaps noted
+    ref: 91014500793e3bca5527dc4e62777176ceb85048
+  - from: approved
+    to: merged
+    at: '2026-12-28'
+    by: orchestrator
+    reason: 'PR #64 merged'
+    ref: 1e8fa3c0c00dddc05477ea3e51af20f193024b49
+  - from: merged
+    to: done
+    at: '2026-12-28'
+    by: orchestrator
+    reason: M2-03 qualification engine closed
+    ref: 1e8fa3c0c00dddc05477ea3e51af20f193024b49
   human_gate: false
   review:
     required: true
-    reviewer: null
-    verdict: null
-    base_sha: null
-    head_sha: null
-    approved_sha: null
-    ci_run: null
+    reviewer: m2-03-review
+    verdict: APPROVE
+    base_sha: cecd4f7283f5411aef931b2fe0ad660ed67a0810
+    head_sha: 91014500793e3bca5527dc4e62777176ceb85048
+    approved_sha: 91014500793e3bca5527dc4e62777176ceb85048
+    ci_run: GitHub Actions run 52172803303 (verify/integration/compose success) on 9101450
 - id: M2-04
   milestone: M2
   title: Qualification recalculation, concurrency/property tests and staging smoke
