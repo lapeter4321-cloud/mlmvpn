@@ -21,6 +21,14 @@ describe('PostgreSQL 18.7 runtime integration', () => {
     DATABASE_URL: '',
     VALKEY_URL: 'redis://127.0.0.1:6380',
     AUTH_SECRET: '0123456789abcdef0123456789abcdef',
+    API_BASE_URL: 'http://127.0.0.1:3000',
+    AUTH_TRUSTED_ORIGINS: 'https://trusted.example',
+    TELEGRAM_OIDC_CLIENT_ID: 'integration-placeholder',
+    TELEGRAM_OIDC_CLIENT_SECRET: 'integration-placeholder',
+    TELEGRAM_OIDC_ISSUER: 'https://oauth.telegram.org',
+    MAIL_TRANSPORT: 'file',
+    MAIL_FILE_DIRECTORY: './tmp/integration-mail',
+    MAIL_FROM: 'no-reply@example.test',
   };
   const previousEnv = {};
   let container;

@@ -11,6 +11,16 @@ x-app: &app
     VALKEY_URL: redis://valkey:6379
     # Local compose only. Override AUTH_SECRET through .env or the environment; never ship this value.
     AUTH_SECRET: ${AUTH_SECRET:-0123456789abcdef0123456789abcdef}
+    API_BASE_URL: ${API_BASE_URL:-http://localhost:3000}
+    AUTH_TRUSTED_ORIGINS: ${AUTH_TRUSTED_ORIGINS:-http://localhost:3000}
+    # Local compose placeholders keep auth bootable; real Telegram/Resend are M0-06B.
+    TELEGRAM_OIDC_CLIENT_ID: ${TELEGRAM_OIDC_CLIENT_ID:-local-compose-placeholder}
+    TELEGRAM_OIDC_CLIENT_SECRET: ${TELEGRAM_OIDC_CLIENT_SECRET:-local-compose-placeholder}
+    TELEGRAM_OIDC_ISSUER: ${TELEGRAM_OIDC_ISSUER:-https://oauth.telegram.org}
+    MAIL_TRANSPORT: ${MAIL_TRANSPORT:-file}
+    MAIL_FILE_DIRECTORY: /app/mail
+    MAIL_FROM: ${MAIL_FROM:-no-reply@mlmvpn.local}
+    RESEND_API_KEY: ${RESEND_API_KEY:-}
 
 services:
   postgres:
@@ -58,6 +68,8 @@ services:
       PORT: "3000"
     ports:
       - "127.0.0.1:3000:3000"
+    volumes:
+      - maildata:/app/mail
     depends_on:
       postgres:
         condition: service_healthy
@@ -86,3 +98,4 @@ services:
 volumes:
   pgdata:
   valkeydata:
+  maildata:
