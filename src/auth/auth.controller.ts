@@ -10,6 +10,7 @@ import {
   Query,
   Redirect,
   UnauthorizedException,
+  UseGuards,
 } from '@nestjs/common';
 import {
   Authenticate,
@@ -30,9 +31,11 @@ import {
 } from './auth.schemas.js';
 import type { User } from '../users/user.js';
 import { AccountDeletionService } from './account-deletion.service.js';
+import { AuthRateLimitGuard } from './auth-rate-limit.guard.js';
 import { UserPolicy } from './user.policy.js';
 
 @Public()
+@UseGuards(AuthRateLimitGuard)
 @Controller('auth/magic-link')
 export class MagicLinkController {
   constructor(private readonly magicLinkService: MagicLinkService) {}
@@ -77,6 +80,7 @@ export class MagicLinkController {
 }
 
 @Public()
+@UseGuards(AuthRateLimitGuard)
 @Controller('auth/oidc')
 export class OidcController {
   constructor(private readonly oidcService: OidcService) {}
@@ -105,6 +109,7 @@ export class OidcController {
 }
 
 @Public()
+@UseGuards(AuthRateLimitGuard)
 @Controller('auth')
 export class AuthController {
   constructor(private readonly signInService: SignInService) {}
@@ -118,6 +123,7 @@ export class AuthController {
   }
 }
 
+@UseGuards(AuthRateLimitGuard)
 @Controller('auth')
 export class MeController {
   constructor(private readonly accountDeletion: AccountDeletionService) {}

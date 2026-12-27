@@ -23,6 +23,11 @@ export const envSchema = z.object({
   MAIL_FROM: z.string().trim().min(1).optional(),
   MAIL_TRANSPORT: z.enum(['resend', 'file']).default('resend'),
   MAIL_FILE_DIRECTORY: z.string().trim().min(1).optional(),
+  TRUST_PROXY: z.coerce.number().int().min(0).max(10).default(1),
+  AUTH_RATE_LIMIT_LIMIT: z.coerce.number().int().min(1).max(10_000).default(60),
+  AUTH_RATE_LIMIT_TTL_MS: z.coerce.number().int().min(1_000).max(86_400_000).default(60_000),
+  AUTH_RATE_LIMIT_BLOCK_MS: z.coerce.number().int().min(0).max(86_400_000).default(60_000),
+  AUTH_RATE_LIMIT_KEY_PREFIX: z.string().trim().min(1).default('mlmvpn:auth'),
 });
 
 export type Env = z.infer<typeof envSchema>;

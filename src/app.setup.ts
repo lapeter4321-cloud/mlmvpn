@@ -8,6 +8,11 @@ export interface ConfigureAppOptions {
 }
 
 export function configureApp(app: INestApplication, options: ConfigureAppOptions = {}): void {
+  const trustProxy = Number(process.env.TRUST_PROXY ?? '1');
+  if (!Number.isInteger(trustProxy) || trustProxy < 0 || trustProxy > 10) {
+    throw new Error('TRUST_PROXY must be an integer between 0 and 10');
+  }
+  app.getHttpAdapter().getInstance().set('trust proxy', trustProxy);
   app.useGlobalPipes(new StandardSchemaValidationPipe());
   app.enableCsrfProtection({ trustedOrigins: readTrustedOrigins() });
 
