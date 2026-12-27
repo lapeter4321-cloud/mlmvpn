@@ -2,7 +2,7 @@ schema: 1
 project: mlmvpn
 state: active
 updated_at: '2026-12-27'
-current_milestone: M1
+current_milestone: M2
 rules:
 - docs/INDEX.md
 - docs/DEVELOPMENT_SYSTEM.md
@@ -34,7 +34,7 @@ milestones:
   note: Paused by DEC-0026 for owner-approved local-first M1; M0-06B remains blocked; M0 is not accepted/closed.
 - id: M1
   title: Accounts and authentication
-  status: active
+  status: done
   human_gate: true
   goal: Единый аккаунт, вход по email магической ссылкой/кодом, Telegram OIDC, привязка способов входа, состояния аккаунта
     и сессии.
@@ -50,10 +50,10 @@ milestones:
   owner_accepted_at: '2026-12-27'
   owner_accepted_by: owner
   owner_acceptance_ref: 'chat: Принимаю M1'
-  note: Owner accepted M1 on 2026-12-27; transition to M2 pending M2 package-plan acceptance.
+  note: Owner accepted M1 on 2026-12-27; M2 activated.
 - id: M2
   title: Referral and qualification
-  status: planned
+  status: active
   human_gate: true
   goal: Динамический реферальный лес, история связей, перепривязка без циклов, рекурсивная квалификация и пересчёт.
   exit_criteria:
@@ -62,7 +62,10 @@ milestones:
     корнями (DEC-0012/0013).
   - Конкурентные тесты, property-based тесты леса, отсутствие циклов.
   - Staging smoke и приёмка владельца.
-  note: Package plan pending owner acceptance; not active.
+  note: Package plan accepted; M1 done; M0 paused with M0-06B blocked.
+  owner_accepted_at: '2026-12-27'
+  owner_accepted_by: owner
+  owner_acceptance_ref: 'chat: Принимаю план M2'
 - id: M3
   title: Billing and Lava
   status: planned
@@ -2036,7 +2039,7 @@ packages:
   milestone: M2
   title: Referral forest model, history and deletion cleanup
   type: feature
-  status: backlog
+  status: in_progress
   depends_on:
   - M1-04
   owner: orchestrator
@@ -2047,6 +2050,7 @@ packages:
   - self/descendant cycle checks in transaction; reparent moves subtree
   - account deletion removes node/current edges and makes direct referrals roots
   - migration, repository, concurrency/property tests
+  - transaction-level advisory lock for forest mutations; adjacency list + history
   scope_out:
   - referral link issuance/resolution and explicit attach API (M2-02)
   - qualification engine (M2-03)
@@ -2055,6 +2059,7 @@ packages:
   - docs/ARCHITECTURE_BASELINE.md §4.7, §4.8, §4.9
   - docs/DECISIONS.md DEC-0012, DEC-0013, DEC-0018, DEC-0026
   - M1-04 account deletion implementation
+  - DEC-0030
   deliverables:
   - referral_edges/referral_history schema, migration, repository
   - deletion cleanup and cycle/reparent tests
@@ -2074,9 +2079,23 @@ packages:
   - drizzle/
   - test/referrals/
   - test/auth/
+  - src/auth/auth.module.ts
+  - drizzle/config.ts
   critical: true
   blocked_reason: null
-  history: []
+  history:
+  - from: backlog
+    to: ready
+    at: '2026-12-27'
+    by: owner
+    reason: owner accepted M2 plan
+    ref: 'chat: Принимаю план M2'
+  - from: ready
+    to: in_progress
+    at: '2026-12-27'
+    by: orchestrator
+    reason: started M2-01 referral forest
+    ref: M2 activation
   human_gate: false
   review:
     required: true
