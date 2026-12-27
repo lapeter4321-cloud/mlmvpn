@@ -621,7 +621,7 @@ packages:
   milestone: M0
   title: External contract inventory — public sources
   type: research
-  status: in_progress
+  status: done
   depends_on:
   - M0-02
   owner: orchestrator
@@ -653,7 +653,13 @@ packages:
   tests:
   - сверка источников и версий
   - проверка ссылок/структуры inventory
-  evidence: []
+  evidence:
+  - Публичный инвентарь docs/EXTERNAL_CONTRACTS.md (CYV/Lava/Telegram/Resend) с источниками и unknowns; живых вызовов и ключей
+    нет.
+  - 'Review: APPROVE by m0-06a-review-3; PR #15 merged as f6eaf60.'
+  - Lava live spec 1.24.0 divergence from baseline §8.2–8.6/§8.8 recorded; separate decision required before M3.
+  - M0-06B remains the live-access validation package and M0/M1 gate; CYV start date, Lava account/offer, Telegram bot/HTTPS
+    and Resend domain are open.
   risk: публичные документы могут быть неполными или устаревшими; live-неизвестные остаются до M0-06B
   write_scope:
   - docs/EXTERNAL_CONTRACTS.md
@@ -673,20 +679,44 @@ packages:
     by: orchestrator
     reason: started public contract inventory
     ref: M0-06A
+  - from: in_progress
+    to: in_review
+    at: '2026-12-27'
+    by: orchestrator
+    reason: public contract inventory ready for review
+    ref: 331da6e66b5fbf40f2f335e342f7ee231b8a636c
+  - from: in_review
+    to: approved
+    at: '2026-12-27'
+    by: m0-06a-review-3
+    reason: APPROVE; 0 findings
+    ref: 331da6e66b5fbf40f2f335e342f7ee231b8a636c
+  - from: approved
+    to: merged
+    at: '2026-12-27'
+    by: orchestrator
+    reason: 'PR #15 merged'
+    ref: f6eaf60d6a1c831e756c806a18ed37d1d06cfd15
+  - from: merged
+    to: done
+    at: '2026-12-27'
+    by: orchestrator
+    reason: M0-06A public inventory closed
+    ref: f6eaf60d6a1c831e756c806a18ed37d1d06cfd15
   human_gate: false
   review:
     required: true
-    reviewer: null
-    verdict: null
-    base_sha: null
-    head_sha: null
-    approved_sha: null
-    ci_run: null
+    reviewer: m0-06a-review-3
+    verdict: APPROVE
+    base_sha: f0197f0192e1ceb4025b4c56926f319cc87e16c9
+    head_sha: 331da6e66b5fbf40f2f335e342f7ee231b8a636c
+    approved_sha: 331da6e66b5fbf40f2f335e342f7ee231b8a636c
+    ci_run: GitHub Actions run 52095025829 (verify/integration/compose success) on 331da6e
 - id: M0-06B
   milestone: M0
   title: External contract live access validation
   type: research
-  status: backlog
+  status: blocked
   depends_on:
   - M0-06A
   owner: orchestrator
@@ -710,13 +740,21 @@ packages:
   - Результаты сохранены в inventory/evidence; секреты не в репозитории.
   tests:
   - manual test calls с сохранёнными результатами
-  evidence: []
+  evidence:
+  - Блокеры live-проверки перечислены в docs/EXTERNAL_CONTRACTS.md §7.
   risk: доступы могут быть ограничены по времени или отсутствовать; это блокирует соответствующие adapter-этапы
   write_scope:
   - docs/EXTERNAL_CONTRACTS.md
   critical: true
-  blocked_reason: null
-  history: []
+  blocked_reason: 'Ожидает тестовые доступы/условия: дата старта CYV, аккаунт/оффер Lava, тестовый бот и HTTPS Telegram, домен/DNS
+    Resend.'
+  history:
+  - from: backlog
+    to: blocked
+    at: '2026-12-27'
+    by: orchestrator
+    reason: live accesses not yet available; M0-06A public inventory complete
+    ref: docs/EXTERNAL_CONTRACTS.md §7
   human_gate: false
   review:
     required: true
