@@ -96,8 +96,11 @@ describe('M1-02 auth: official Nest authentication/authorization in AppModule', 
     return req.then((response) => jar.collect(response));
   }
 
-  async function requestMagicLink(jar, email) {
-    const response = await post('/auth/magic-link', jar, { email });
+  async function requestMagicLink(jar, email, extra = {}) {
+    const response = await post('/auth/magic-link', jar, {
+      email,
+      ...extra,
+    });
     expect(response.status).toBe(202);
     const mail = mailbox.mails
       .filter((item) => item.to.some((address) => address.address === email))
@@ -109,16 +112,16 @@ describe('M1-02 auth: official Nest authentication/authorization in AppModule', 
     return { mail, url: mail.link('/sign-in/magic').href, code };
   }
 
-  async function loginWithMagicLink(jar, email) {
-    const message = await requestMagicLink(jar, email);
+  async function loginWithMagicLink(jar, email, extra = {}) {
+    const message = await requestMagicLink(jar, email, extra);
     const token = new URL(message.url).searchParams.get('token');
     const response = await post('/auth/magic-link/consume', jar, { token });
     expect(response.status).toBe(200);
     return { message, response };
   }
 
-  async function loginWithCode(jar, email) {
-    const message = await requestMagicLink(jar, email);
+  async function loginWithCode(jar, email, extra = {}) {
+    const message = await requestMagicLink(jar, email, extra);
     expect(message.code).toMatch(/^\d{6}$/);
     const response = await post('/auth/magic-link/code', jar, {
       email,
@@ -134,10 +137,30 @@ describe('M1-02 auth: official Nest authentication/authorization in AppModule', 
     return response.body;
   }
 
-  async function startOidcLogin(jar, { link = false, finishStatus = 302 } = {}) {
+  async function issueReferralLink(jar) {
+    const response = await post('/referrals/links', jar, {});
+    expect(response.status).toBe(200);
+    return response.body;
+  }
+
+  async function parentId(accountId) {
+    const result = await dbService.pool.query(
+      'SELECT parent_id FROM referral_edges WHERE account_id = $1',
+      [accountId],
+    );
+    return result.rows[0]?.parent_id ?? null;
+  }
+
+  async function startOidcLogin(
+    jar,
+    { link = false, finishStatus = 302, referralToken } = {},
+  ) {
     const query = new URLSearchParams();
     if (link) {
       query.set('link', 'true');
+    }
+    if (referralToken) {
+      query.set('referralToken', referralToken);
     }
     query.set('redirectTo', '/auth/me');
     const path = `/auth/oidc/telegram/login?${query.toString()}`;
@@ -717,5 +740,108 @@ describe('M1-02 auth: official Nest authentication/authorization in AppModule', 
     } finally {
       await lowB.close();
     }
+  });
+
+  test('magic-link registration applies a valid referral token to a new account', async () => {
+    const inviterJar = new CookieJar();
+    await loginWithMagicLink(inviterJar, 'referral-reg-inviter@example.test');
+    const inviter = await me(inviterJar);
+    const link = await issueReferralLink(inviterJar);
+    const newJar = new CookieJar();
+    await loginWithMagicLink(newJar, 'referral-reg-link@example.test', {
+      referralToken: link.token,
+    });
+
+    const created = await me(newJar);
+    expect(await parentId(created.id)).toBe(inviter.id);
+    const pending = await dbService.pool.query(
+      'SELECT count(*)::int AS count FROM pending_referrals',
+    );
+    expect(pending.rows[0].count).toBe(0);
+  });
+
+  test('magic-link code registration applies a valid referral token', async () => {
+    const inviterJar = new CookieJar();
+    await loginWithMagicLink(inviterJar, 'referral-code-inviter@example.test');
+    const inviter = await me(inviterJar);
+    const link = await issueReferralLink(inviterJar);
+    const newJar = new CookieJar();
+    await loginWithCode(newJar, 'referral-code-new@example.test', {
+      referralToken: link.token,
+    });
+
+    expect(await parentId((await me(newJar)).id)).toBe(inviter.id);
+  });
+
+  test('existing magic-link account does not auto-change its parent without explicit confirmation', async () => {
+    const existingJar = new CookieJar();
+    await loginWithMagicLink(existingJar, 'referral-existing@example.test');
+    const existing = await me(existingJar);
+    const firstInviterJar = new CookieJar();
+    await loginWithMagicLink(firstInviterJar, 'referral-first@example.test');
+    const firstLink = await issueReferralLink(firstInviterJar);
+    const attached = await post('/referrals/attach', existingJar, {
+      token: firstLink.token,
+    });
+    expect(attached.status).toBe(200);
+    const firstInviter = await me(firstInviterJar);
+    expect(await parentId(existing.id)).toBe(firstInviter.id);
+
+    const secondInviterJar = new CookieJar();
+    await loginWithMagicLink(secondInviterJar, 'referral-second@example.test');
+    const secondLink = await issueReferralLink(secondInviterJar);
+    const secondInviter = await me(secondInviterJar);
+    await loginWithMagicLink(existingJar, 'referral-existing@example.test', {
+      referralToken: secondLink.token,
+    });
+
+    expect(await parentId(existing.id)).toBe(firstInviter.id);
+    expect(await parentId(existing.id)).not.toBe(secondInviter.id);
+  });
+
+  test('registration rejects an invalid token and a deleted inviter without creating a parent', async () => {
+    const invalidJar = new CookieJar();
+    await loginWithMagicLink(invalidJar, 'referral-invalid-new@example.test', {
+      referralToken: 'not-a-valid-token',
+    });
+    expect(
+      await parentId((await me(invalidJar)).id),
+    ).toBeNull();
+
+    const inviterJar = new CookieJar();
+    await loginWithMagicLink(inviterJar, 'referral-deleted-inviter@example.test');
+    const link = await issueReferralLink(inviterJar);
+    const newJar = new CookieJar();
+    const message = await requestMagicLink(
+      newJar,
+      'referral-after-delete-new@example.test',
+      { referralToken: link.token },
+    );
+    const deleted = await del('/auth/account', inviterJar);
+    expect(deleted.status).toBe(204);
+    const token = new URL(message.url).searchParams.get('token');
+    const consume = await post('/auth/magic-link/consume', newJar, { token });
+    expect(consume.status).toBe(200);
+    expect(await parentId((await me(newJar)).id)).toBeNull();
+  });
+
+  test('Telegram OIDC registration applies a referral token only to a new account', async () => {
+    oidc.setProfile({ sub: 'tg-referral-new', id: 1000000011 });
+    const firstJar = new CookieJar();
+    await startOidcLogin(firstJar);
+    const existing = await me(firstJar);
+    const inviterJar = new CookieJar();
+    await loginWithMagicLink(inviterJar, 'referral-oidc-inviter@example.test');
+    const inviter = await me(inviterJar);
+    const link = await issueReferralLink(inviterJar);
+
+    const secondJar = new CookieJar();
+    await startOidcLogin(secondJar, { referralToken: link.token });
+    expect(await parentId(existing.id)).toBeNull();
+
+    oidc.setProfile({ sub: 'tg-referral-brand-new', id: 1000000012 });
+    const newJar = new CookieJar();
+    await startOidcLogin(newJar, { referralToken: link.token });
+    expect(await parentId((await me(newJar)).id)).toBe(inviter.id);
   });
 });

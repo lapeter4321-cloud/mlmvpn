@@ -30,15 +30,20 @@ import {
   type MagicLinkRequest,
 } from './auth.schemas.js';
 import type { User } from '../users/user.js';
+import { PendingReferralService } from '../referrals/pending-referral.service.js';
 import { AccountDeletionService } from './account-deletion.service.js';
 import { AuthRateLimitGuard } from './auth-rate-limit.guard.js';
+import { runWithOidcReferralState } from './oidc-referral.context.js';
 import { UserPolicy } from './user.policy.js';
 
 @Public()
 @UseGuards(AuthRateLimitGuard)
 @Controller('auth/magic-link')
 export class MagicLinkController {
-  constructor(private readonly magicLinkService: MagicLinkService) {}
+  constructor(
+    private readonly magicLinkService: MagicLinkService,
+    private readonly pendingReferrals: PendingReferralService,
+  ) {}
 
   @Post()
   @HttpCode(HttpStatus.ACCEPTED)
@@ -46,6 +51,10 @@ export class MagicLinkController {
     await this.magicLinkService.create(
       body.email,
       body.redirectTo ? { redirectTo: body.redirectTo } : undefined,
+    );
+    await this.pendingReferrals.rememberForEmail(
+      body.email,
+      body.referralToken,
     );
     return null;
   }
@@ -83,19 +92,32 @@ export class MagicLinkController {
 @UseGuards(AuthRateLimitGuard)
 @Controller('auth/oidc')
 export class OidcController {
-  constructor(private readonly oidcService: OidcService) {}
+  constructor(
+    private readonly oidcService: OidcService,
+    private readonly pendingReferrals: PendingReferralService,
+  ) {}
 
   @Get(':provider/login')
   @Redirect()
-  login(
+  async login(
     @Param('provider') provider: string,
     @Query('redirectTo') redirectTo?: string,
     @Query('link') link?: string,
+    @Query('referralToken') referralToken?: string,
   ) {
-    return this.oidcService.start(provider, {
+    const linking = link === 'true';
+    const result = await this.oidcService.start(provider, {
       redirectTo,
-      link: link === 'true',
+      link: linking,
     });
+    const token = referralToken?.trim();
+    if (!linking && token && token.length <= 256) {
+      const state = new URL(result.url).searchParams.get('state');
+      if (state) {
+        await this.pendingReferrals.rememberForOidc(state, token);
+      }
+    }
+    return result;
   }
 
   @Get(':provider/callback')
@@ -104,7 +126,9 @@ export class OidcController {
     @Param('provider') provider: string,
     @Query() query: Record<string, string>,
   ) {
-    return this.oidcService.finish(provider, query);
+    return runWithOidcReferralState(query.state, () =>
+      this.oidcService.finish(provider, query),
+    );
   }
 }
 

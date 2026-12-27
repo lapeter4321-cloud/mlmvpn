@@ -44,6 +44,6 @@ export async function migrateAuthDatabase(url) {
 
 export async function truncateAuthTables(pool) {
   await pool.query(
-    'TRUNCATE TABLE referral_history, referral_edges, oidc_logins, magic_link_codes, magic_links, sessions, external_identities, users RESTART IDENTITY CASCADE',
+    'TRUNCATE TABLE pending_referrals, referral_history, referral_edges, oidc_logins, magic_link_codes, magic_links, sessions, external_identities, users RESTART IDENTITY CASCADE',
   );
 }

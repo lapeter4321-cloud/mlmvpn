@@ -6,6 +6,7 @@ import {
   type MagicLink,
 } from '@nestjs/authentication';
 import { html, Mailer } from '@nestjs/mail';
+import { PendingReferralService } from '../referrals/pending-referral.service.js';
 import { UsersRepository } from '../users/users.repository.js';
 import { normalizeLoginEmail } from '../users/user.js';
 
@@ -18,6 +19,7 @@ export class MagicLinkMailer extends MagicLinkHandler {
   constructor(
     private readonly users: UsersRepository,
     private readonly mailer: Mailer,
+    private readonly pendingReferrals: PendingReferralService,
     registry: AuthenticationRegistry,
   ) {
     super();
@@ -51,6 +53,7 @@ ${link.code ? html`<p>Code: <strong>${link.code}</strong></p>` : ''}
     const normalized = normalizeLoginEmail(email);
     const existing = await this.users.findByVerifiedLoginEmail(normalized);
     if (existing) {
+      await this.pendingReferrals.clearForEmail(normalized);
       if (existing.status !== 'active' || !existing.verifiedLoginEmail) {
         return null;
       }
@@ -59,8 +62,10 @@ ${link.code ? html`<p>Code: <strong>${link.code}</strong></p>` : ''}
 
     const created = await this.users.createEmailUser(normalized);
     if (!created.verifiedLoginEmail) {
+      await this.pendingReferrals.clearForEmail(normalized);
       return null;
     }
+    await this.pendingReferrals.attachForNewEmail(normalized, created.id);
     return { id: created.id, email: created.verifiedLoginEmail };
   }
 }
