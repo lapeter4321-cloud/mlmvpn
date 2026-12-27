@@ -41,11 +41,13 @@
 ### 3.1 Подтверждено live-спецификацией 1.24.0
 
 - Создание платежа: `POST /api/v3/invoice`; возвращённый `id` — это **payment intent id**, а не invoice id.
+- Поля `CreateInvoiceV3Request`: `email`, `offerId`, `currency`, `paymentProvider`, `paymentMethod`, `buyerLanguage`, `periodicity`, `clientUtm`, `amount`, `promoCode`, `fullName`, `walletId`, return URLs.
 - Актуальные read-методы: `GET /api/v1/payment-intents/{id}`, `GET /api/v1/payment-intents`, `GET /api/v1/payment-intents/search`; подписки — `GET /api/v2/subscriptions/{id}`, `GET /api/v2/subscriptions`, `DELETE /api/v2/subscriptions/{id}`; recurring-списания — `GET /api/v1/renewals`; продукты — `GET /api/v2/products`.
 - Устаревшие группы: `GET /api/v2/invoices/{id}`, `/api/v2/invoices`, `/api/v1/subscriptions/{id}`, `/api/v1/sales/{productId}` помечены deprecated; их заменяют payment-intents/renewals/subscriptions v2.
 - Авторизация API: `X-Api-Key`.
 - Связи: `paymentIntentId` — платёжное намерение; `subscriptionId` — подписка; `firstPaymentIntentId` — первый платёж подписки. Correlation в webhooks v3 идёт через `subscriptionId`/`paymentIntentId`, а не через старые `contractId`/`parentContractId`.
-- **Webhooks v3** — текущий формат; legacy Basic/`X-Api-Key` оставлен для существующих интеграций. v3 использует HMAC-SHA256 `Lava-Signature` (`t=…,v1=…`), окно replay 5 минут и overlapping secret при ротации 24 часа; есть стабильный `Lava-Event-Id` и envelope `version/eventId/eventType/createdAt/data.object`; поддержан `subscription.expired`.
+- **Webhooks v3** — текущий формат; legacy Basic/`X-Api-Key` оставлен для существующих интеграций. v3 использует HMAC-SHA256 `Lava-Signature` (`t=…,v1=…`), окно replay 5 минут и overlapping secret при ротации 24 часа; есть стабильный `Lava-Event-Id` и envelope `version/eventId/eventType/createdAt/data.object`.
+- События v3: `payment.success`, `payment.failed`, `subscription.recurring.payment.success`, `subscription.recurring.payment.failed`, `subscription.cancelled`, `subscription.expired`, `refund.success`, `chargeback.initiated`; также присутствуют `donation.success`/`donation.failure`.
 - Доставка v3: 2xx в течение 10 секунд, redirect не следуется; at-least-once, порядок не гарантируется; retry-интервалы 1m/5m/30m/2h/6h, затем 5×12h (~3 дня).
 - Legacy webhooks: Basic или `X-Api-Key`, старые `eventType`, `contractId`/`parentContractId`; не использовать для новой интеграции без отдельного решения.
 
@@ -53,14 +55,14 @@
 
 - Нет тестового аккаунта/оффера Lava; не подтверждены `offerId`, валюта, `periodicity`, payment provider/method.
 - Точные webhook credentials/secrets, фактическая проверка HMAC и rotation; проверить v3 на реальном тестовом событии.
-- Фактические payloads v3 для payment/renewal/subscription/refund/chargeback; наличие и схема `subscription.expired`.
+- Фактические payloads v3 для payment/renewal/subscription/refund/chargeback; фактическая доставка `subscription.expired` на тестовом offer.
 - Точный жизненный цикл recurring (failed renewal, cancellation, сдвиг даты после ручной оплаты) на тестовом offer.
 - Доступность API инициирования возврата; реальные тестовые платежи и webhook на публичный HTTPS.
 - Reconciliation через `payment-intents`/`renewals`/`subscriptions v2` вместо старых invoice endpoints.
 
 ### 3.3 Расхождение с baseline и follow-up для M3
 
-Текущая спецификация Lava 1.24.0 существенно отличается от baseline §8.2–8.6 и строки `BUILD_VS_BUY.md §4.3/§7`: там описаны `X-Api-Key` webhooks, `contractId`/`parentContractId`, отсутствие универсального event id и 20 повторов; в v3 — HMAC, `eventId`, `subscriptionId`/`paymentIntentId`, другой retry-план и deprecated read-методы.
+Текущая спецификация Lava 1.24.0 существенно отличается от baseline §8.2–8.6/§8.8 и `BUILD_VS_BUY.md §4.3`: там описаны `X-Api-Key` webhooks, `contractId`/`parentContractId`, отсутствие универсального event id и до 20 попыток; в v3 — HMAC, `eventId`, `subscriptionId`/`paymentIntentId`, другой retry-план и deprecated read-методы.
 
 **Не менять baseline молча.** До M3 необходимо отдельное решение владельца/архитектора: обновить baseline/контрактный раздел под v3, выбрать v3 или legacy и зафиксировать migration/reconciliation. Пока M3 не должен проектироваться по старой схеме §8 как по production-контракту.
 
