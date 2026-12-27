@@ -17,13 +17,28 @@ const TEST_ENV = {
   RESEND_API_KEY: randomUUID(),
   MAIL_FROM: 'mlmvpn <no-reply@example.test>',
   OUTBOX_STORE: 'postgres',
+  AUTH_RATE_LIMIT_LIMIT: '1000',
 };
 
-export async function createAuthTestApp({ databaseUrl, telegramIssuer }) {
+export async function createAuthTestApp({
+  databaseUrl,
+  telegramIssuer,
+  valkeyUrl,
+  rateLimit,
+}) {
   const env = {
     ...TEST_ENV,
     DATABASE_URL: databaseUrl,
     TELEGRAM_OIDC_ISSUER: telegramIssuer,
+    ...(valkeyUrl ? { VALKEY_URL: valkeyUrl } : {}),
+    ...(rateLimit
+      ? {
+          AUTH_RATE_LIMIT_LIMIT: String(rateLimit.limit),
+          AUTH_RATE_LIMIT_TTL_MS: String(rateLimit.ttlMs),
+          AUTH_RATE_LIMIT_BLOCK_MS: String(rateLimit.blockMs),
+          AUTH_RATE_LIMIT_KEY_PREFIX: rateLimit.keyPrefix,
+        }
+      : {}),
   };
   const previousEnv = {};
   for (const [key, value] of Object.entries(env)) {

@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { randomUUID } from 'node:crypto';
 import { setTimeout } from 'node:timers';
 import { URL, URLSearchParams } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from '@jest/globals';
@@ -13,9 +14,11 @@ import {
   truncateAuthTables,
 } from './helpers/database.mjs';
 import { startOidcMock } from './helpers/oidc-mock.mjs';
+import { startAuthValkey } from './helpers/valkey.mjs';
 
 describe('M1-02 auth: official Nest authentication/authorization in AppModule', () => {
   let database;
+  let valkey;
   let oidc;
   let authApp;
   let server;
@@ -26,10 +29,12 @@ describe('M1-02 auth: official Nest authentication/authorization in AppModule', 
   beforeAll(async () => {
     database = await startAuthDatabase();
     await migrateAuthDatabase(database.url);
+    valkey = await startAuthValkey();
     oidc = await startOidcMock();
     authApp = await createAuthTestApp({
       databaseUrl: database.url,
       telegramIssuer: oidc.issuer,
+      valkeyUrl: valkey.url,
     });
     server = authApp.app.getHttpServer();
     mailbox = authApp.mailbox;
@@ -39,6 +44,7 @@ describe('M1-02 auth: official Nest authentication/authorization in AppModule', 
 
   afterAll(async () => {
     await authApp?.close();
+    await valkey?.stop();
     await oidc?.stop();
     await database?.stop();
   }, 120_000);
@@ -556,5 +562,67 @@ describe('M1-02 auth: official Nest authentication/authorization in AppModule', 
     ).toMatchObject({ userId: first.id });
     const count = await dbService.pool.query('SELECT count(*)::int AS count FROM users');
     expect(count.rows[0].count).toBe(1);
+  });
+
+  test('auth rate limits use the shared Valkey store and return 429 with Retry-After', async () => {
+    const rateLimit = {
+      limit: 2,
+      ttlMs: 60_000,
+      blockMs: 60_000,
+      keyPrefix: `auth-rate-limit-${randomUUID()}`,
+    };
+    const lowA = await createAuthTestApp({
+      databaseUrl: database.url,
+      telegramIssuer: oidc.issuer,
+      valkeyUrl: valkey.url,
+      rateLimit,
+    });
+    try {
+      const lowServer = lowA.app.getHttpServer();
+      const magic = (email) =>
+        request(lowServer)
+          .post('/auth/magic-link')
+          .set('Sec-Fetch-Site', 'same-origin')
+          .send({ email });
+      await magic('rl1@example.test').expect(202);
+      await magic('rl2@example.test').expect(202);
+      const limited = await magic('rl3@example.test').expect(429);
+      expect(limited.headers['retry-after']).toBeDefined();
+
+      const code = () =>
+        request(lowServer)
+          .post('/auth/magic-link/code')
+          .set('Sec-Fetch-Site', 'same-origin')
+          .send({ email: 'rl@example.test', code: '000000' });
+      await code().expect(401);
+      await code().expect(401);
+      await code().expect(429);
+
+      const oidcLogin = () =>
+        request(lowServer)
+          .get('/auth/oidc/telegram/login')
+          .set('Sec-Fetch-Site', 'same-origin');
+      await oidcLogin().expect(302);
+      await oidcLogin().expect(302);
+      await oidcLogin().expect(429);
+    } finally {
+      await lowA.close();
+    }
+
+    const lowB = await createAuthTestApp({
+      databaseUrl: database.url,
+      telegramIssuer: oidc.issuer,
+      valkeyUrl: valkey.url,
+      rateLimit,
+    });
+    try {
+      await request(lowB.app.getHttpServer())
+        .post('/auth/magic-link')
+        .set('Sec-Fetch-Site', 'same-origin')
+        .send({ email: 'rl4@example.test' })
+        .expect(429);
+    } finally {
+      await lowB.close();
+    }
   });
 });
