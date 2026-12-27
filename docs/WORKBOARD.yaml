@@ -60,9 +60,9 @@ milestones:
   human_gate: true
   goal: Платежи Lava, Payment Ledger, оплаченные периоды, подписки, возвраты/chargeback и reconciliation.
   exit_criteria:
-  - payment intents, invoice adapter, webhook inbox/quarantine, ledger, periods/subscriptions/renewals.
-  - Refund/chargeback и идемпотентность по contractId; неизвестный результат не повторяется слепо.
-  - 'Lava test-mode E2E: invoice, webhook, recurring, ручное продление, failed renewal, reconciliation.'
+  - payment intents, payment adapter, webhook v3 inbox/quarantine, ledger, periods/subscriptions/renewals.
+  - Refund/chargeback и идемпотентность по paymentIntentId/renewal id; неизвестный результат не повторяется слепо.
+  - 'Lava test-mode E2E: payment, webhook v3, recurring, ручное продление, failed renewal, reconciliation.'
   - Staging smoke и приёмка владельца.
 - id: M4
   title: CYV and entitlement
@@ -631,7 +631,7 @@ packages:
   - docs/WORKBOARD.yaml M0-06 split
   - docs/ARCHITECTURE_BASELINE.md §7–§8, §12, §16
   - api CYV.md и api CYV (2).md
-  - публичная документация Lava, Telegram Bot/Login, Resend
+  - публичная документация Lava payment-intents/renewals/subscriptions v2/webhooks v3, Telegram Bot/Login, Resend
   - docs/DECISIONS.md DEC-0007, DEC-0014, DEC-0015, DEC-0017, DEC-0018
   scope_in:
   - публичные endpoints/fields/scopes/limits/unknowns CYV
@@ -1041,6 +1041,7 @@ packages:
   - docs/BUILD_VS_BUY.md
   - docs/EXTERNAL_CONTRACTS.md
   - docs/DECISIONS.md
+  - docs/WORKBOARD.yaml
   critical: true
   blocked_reason: null
   history:
