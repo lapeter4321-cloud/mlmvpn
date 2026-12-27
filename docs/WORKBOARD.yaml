@@ -527,7 +527,7 @@ packages:
   milestone: M0
   title: 'Auth spike: official Nest auth/authorization'
   type: spike
-  status: in_progress
+  status: done
   depends_on:
   - M0-03
   - M0-06A
@@ -550,7 +550,15 @@ packages:
   - integration/e2e auth
   - store contract tests
   - fallback parity suite
-  evidence: []
+  evidence:
+  - 'Spike: @nestjs/authentication 1.1.0 + @nestjs/authorization 1.0.0 with Nest 12.7.6; adopt (DEC-0023), no fallback.'
+  - 'Store contract: 18/18 cases; full suite: 112/112 tests; CI run 52110454734 success.'
+  - Magic link + code, sessions/CSRF/trusted origins, __Host cookies, explicit Telegram linking, no email auto-merge, numeric
+    id separate from sub, Telegram-only nullable email, authz policy smoke.
+  - OIDC tested with Telegram-shaped loopback provider; real Telegram provider/credentials and real email delivery remain
+    M0-06B/M0-05. Standalone AuthSpikeModule; main AppModule/CSRF boot/env schema/throttle/reverse linking/deletion/races
+    are M1/M6 follow-ups.
+  - 'Review: APPROVE by m0-04-review; PR #24 merged as 1d3ab56. No live provider calls or secrets.'
   risk: новая версия пакета; Telegram OIDC claims; emailless User
   write_scope:
   - src/auth/
@@ -575,15 +583,39 @@ packages:
     by: orchestrator
     reason: started auth spike
     ref: M0-04
+  - from: in_progress
+    to: in_review
+    at: '2026-12-27'
+    by: orchestrator
+    reason: auth spike and tests ready for review
+    ref: 9e47e8ad157cda79940d3c6175702f8446a50d6b
+  - from: in_review
+    to: approved
+    at: '2026-12-27'
+    by: m0-04-review
+    reason: APPROVE; 0 blockers/majors, 5 minor follow-ups
+    ref: 9e47e8ad157cda79940d3c6175702f8446a50d6b
+  - from: approved
+    to: merged
+    at: '2026-12-27'
+    by: orchestrator
+    reason: 'PR #24 merged'
+    ref: 1d3ab5638cdc6b781babb7669050460ffcf6e428
+  - from: merged
+    to: done
+    at: '2026-12-27'
+    by: orchestrator
+    reason: M0-04 auth spike closed; DEC-0023
+    ref: 1d3ab5638cdc6b781babb7669050460ffcf6e428
   human_gate: false
   review:
     required: true
-    reviewer: null
-    verdict: null
-    base_sha: null
-    head_sha: null
-    approved_sha: null
-    ci_run: null
+    reviewer: m0-04-review
+    verdict: APPROVE
+    base_sha: 7295f0b3fdc532be70bff20260c96e417b7daa6b
+    head_sha: 9e47e8ad157cda79940d3c6175702f8446a50d6b
+    approved_sha: 9e47e8ad157cda79940d3c6175702f8446a50d6b
+    ci_run: GitHub Actions run 52110454734 (verify/integration/compose success) on 9e47e8a
   inputs:
   - docs/ARCHITECTURE_BASELINE.md §12.3, §16.4, §17
   - docs/DECISIONS.md DEC-0017, DEC-0018
