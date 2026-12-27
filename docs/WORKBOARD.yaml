@@ -62,8 +62,7 @@ milestones:
     корнями (DEC-0012/0013).
   - Конкурентные тесты, property-based тесты леса, отсутствие циклов.
   - Staging smoke и приёмка владельца.
-  note: 'M2-02 review found baseline §12.3 gap: new-account registration via referral token is not assigned to any accepted
-    package; M2 cannot close until resolved (proposed M2-05, pending owner approval).'
+  note: M2-05 added to cover baseline §12.3 new-account registration via referral token; M2 cannot close before M2-05 is done.
   owner_accepted_at: '2026-12-27'
   owner_accepted_by: owner
   owner_acceptance_ref: 'chat: Принимаю план M2'
@@ -2334,6 +2333,64 @@ packages:
   - test/referrals/
   - test/auth/
   - scripts/staging/
+  critical: true
+  blocked_reason: null
+  history: []
+  human_gate: false
+  review:
+    required: true
+    reviewer: null
+    verdict: null
+    base_sha: null
+    head_sha: null
+    approved_sha: null
+    ci_run: null
+- id: M2-05
+  milestone: M2
+  title: New-account registration through referral token
+  type: feature
+  status: backlog
+  depends_on:
+  - M1-02
+  - M1-03
+  - M2-02
+  owner: orchestrator
+  goal: 'Реализовать пропущенное требование baseline: валидный referral token при регистрации нового аккаунта задаёт пригласившего;
+    существующий аккаунт по-прежнему требует явного attach.'
+  scope_in:
+  - carry referral token through account signup/identity establishment and revalidate it before use
+  - new account created through a valid token gets inviter within registration; token invalid/deleted inviter rejected
+  - existing account without token keeps no automatic attach; explicit attach/reparent remains M2-02
+  - registration flow tests for new account, existing account, invalid token and retry/idempotency
+  scope_out:
+  - Telegram deep-link UX (M5)
+  - frontend pages (M7)
+  - qualification recalculation (M2-03/M2-04)
+  inputs:
+  - docs/ARCHITECTURE_BASELINE.md §12.3, §9.1, §16.4.8
+  - docs/DECISIONS.md DEC-0012, DEC-0013
+  - M1-02 auth wiring, M1-03 Telegram OIDC, M2-02 referral links
+  deliverables:
+  - registration token path
+  - new-account inviter attachment
+  - tests
+  acceptance:
+  - Валидный referral token при регистрации нового аккаунта устанавливает пригласившего в рамках регистрации.
+  - Существующий аккаунт без явного подтверждения не меняет parent; повторная доставка/повтор операции не создаёт дубликатов.
+  - Недействительный token и удалённый инвайтер отклоняются; self/cycle не создаются.
+  tests:
+  - e2e registration through token
+  - existing-account no-auto-link
+  - invalid/deleted token
+  evidence: []
+  risk: Нужно провести token через auth-поток (magic link/OIDC) до установления личности; нельзя автоматически привязывать
+    существующий аккаунт.
+  write_scope:
+  - src/auth/
+  - src/referrals/
+  - drizzle/
+  - test/auth/
+  - test/referrals/
   critical: true
   blocked_reason: null
   history: []

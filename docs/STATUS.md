@@ -6,13 +6,13 @@
 - Проект: mlmvpn
 - Состояние: active
 - Текущий milestone: M2 — Referral and qualification (active)
-- Пакетов: 23
+- Пакетов: 24
 
 ## Сводка по статусам
 
 | Статус | Пакетов |
 | --- | ---: |
-| backlog | 2 |
+| backlog | 3 |
 | blocked | 1 |
 | ready | 0 |
 | in_progress | 0 |
@@ -21,7 +21,7 @@
 | approved | 0 |
 | merged | 0 |
 | done | 20 |
-| Итого | 23 |
+| Итого | 24 |
 
 ## Пакеты
 
@@ -50,6 +50,7 @@
 | M2-02 | M2 | Referral links and explicit attach/reparent | done | M2-01 | APPROVE |
 | M2-03 | M2 | Qualification engine and history with funding-fact port | backlog | M2-01 | — |
 | M2-04 | M2 | Qualification recalculation, concurrency/property tests and staging smoke | backlog | M2-02, M2-03, M1-04 | — |
+| M2-05 | M2 | New-account registration through referral token | backlog | M1-02, M1-03, M2-02 | — |
 
 ## В работе (in_progress)
 
@@ -66,3 +67,4 @@
 ## Следующие eligible пакеты
 
 - M2-03 — Qualification engine and history with funding-fact port (backlog; зависимости выполнены)
+- M2-05 — New-account registration through referral token (backlog; зависимости выполнены)
