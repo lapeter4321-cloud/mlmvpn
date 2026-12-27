@@ -627,7 +627,7 @@ packages:
   milestone: M0
   title: 'Reliability spike: outbox, mail, BullMQ'
   type: spike
-  status: in_progress
+  status: done
   depends_on:
   - M0-03
   - M0-06A
@@ -652,7 +652,16 @@ packages:
   - outbox/inbox contract tests
   - integration failure/restart/duplicate/concurrency
   - mail outbox test
-  evidence: []
+  evidence:
+  - 'Spike: @nestjs/outbox 1.0.1 + @nestjs/mail 1.0.1 + @nestjs/bullmq 12.1.0 + BullMQ 6.9.1 + ioredis 5.11.1; adopt (DEC-0024),
+    no fallback.'
+  - 'Store/inbox contracts: 28/28; reliability e2e: 9/9; full suite: 149/149; CI run 52117852138 success.'
+  - Transactional event/business commit and rollback; BullMQ jobId = outbox message id; relay-crash/duplicate/replay tests;
+    two app consumers; DB inbox + unique effect; DLQ/lag stats; permanent mail failure.
+  - Mail via outbox local handler and real ResendTransport against loopback mock (Idempotency-Key = message id); Valkey outage
+    simulated with TCP proxy; retention sweeper; nest_outbox schema migration version asserted.
+  - 'Review: APPROVE by m0-05-review at c17239d; PR #28 merged as 9370c75. Live Resend/domain, Valkey AOF/restart, production
+    wiring, env schema, migration CLI status, throttling, retention/replay and outage-tolerant metrics remain M0-06B/M1/M6.'
   risk: новый пакет; миграции; BullMQ/Valkey
   write_scope:
   - src/reliability/
@@ -677,15 +686,39 @@ packages:
     by: orchestrator
     reason: 'started reliability spike: outbox, mail, BullMQ'
     ref: M0-05
+  - from: in_progress
+    to: in_review
+    at: '2026-12-27'
+    by: orchestrator
+    reason: reliability spike and tests ready for review
+    ref: 0e8f145
+  - from: in_review
+    to: approved
+    at: '2026-12-27'
+    by: m0-05-review
+    reason: APPROVE; branch synced to main; minor follow-ups non-blocking
+    ref: c17239da51e77df4f16499eda1575a841e35b4fa
+  - from: approved
+    to: merged
+    at: '2026-12-27'
+    by: orchestrator
+    reason: 'PR #28 merged'
+    ref: 9370c753dcccd548ec9b59b04af8f86d01bdcceb
+  - from: merged
+    to: done
+    at: '2026-12-27'
+    by: orchestrator
+    reason: M0-05 reliability spike closed; DEC-0024
+    ref: 9370c753dcccd548ec9b59b04af8f86d01bdcceb
   human_gate: false
   review:
     required: true
-    reviewer: null
-    verdict: null
-    base_sha: null
-    head_sha: null
-    approved_sha: null
-    ci_run: null
+    reviewer: m0-05-review
+    verdict: APPROVE
+    base_sha: 4a188df3fd888c87fc7b5c1dbc014ad6761e7a78
+    head_sha: c17239da51e77df4f16499eda1575a841e35b4fa
+    approved_sha: c17239da51e77df4f16499eda1575a841e35b4fa
+    ci_run: GitHub Actions run 52117852138 (verify/integration/compose success) on c17239d
   inputs:
   - docs/ARCHITECTURE_BASELINE.md §6.9, §11, §13
   - docs/DECISIONS.md DEC-0002, DEC-0003, DEC-0010, DEC-0018, DEC-0023

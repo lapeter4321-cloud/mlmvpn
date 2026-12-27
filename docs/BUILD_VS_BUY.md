@@ -29,8 +29,8 @@
 | ORM | брать | Drizzle ORM 0.45.4 + Drizzle Kit 0.31.11 | accepted (DEC-0002) |
 | Очередь | брать | BullMQ 6.9.1 + Valkey 9.2.x (Redis backend) | accepted (DEC-0002); не PG backend |
 | Auth | брать | `@nestjs/authentication` 1.1.0 + `@nestjs/authorization` 1.0.0 | accepted (M0-04, DEC-0023) |
-| Outbox/inbox | брать | `@nestjs/outbox` 1.0.1 | кандидат, spike |
-| Email | брать | `@nestjs/mail` 1.0.1 + ResendTransport | кандидат, spike |
+| Outbox/inbox | брать | `@nestjs/outbox` 1.0.1 | accepted (M0-05, DEC-0024) |
+| Email | брать | `@nestjs/mail` 1.0.1 + ResendTransport | accepted (M0-05, DEC-0024); live domain M0-06B |
 | Telegram bot | брать | grammy 1.48.0 | кандидат, spike |
 | Даты/периоды | брать | Luxon 3.7.2 | кандидат, spike |
 | Rate limit | брать | `rate-limiter-flexible` 11.9.0 + Valkey | кандидат, spike |
@@ -46,8 +46,8 @@
 |---|---:|---|---|
 | `@nestjs/authentication` | 1.1.0 | **взять (M0-04, DEC-0023)** | Сессии, magic link + код, OIDC, CSRF, API keys; свой `User` и свой store. M0-04 подтвердил magic-link code + Telegram-shaped OIDC + account linking; живой Telegram/provider и реальная почта — M0-06B/M0-05. |
 | `@nestjs/authorization` | 1.0.0 | **взять (M0-04, DEC-0023)** | Type-safe policies для API/операторов; entitlement остаётся доменным. |
-| `@nestjs/outbox` | 1.0.1 | **взять как кандидата** | `add(tx)`, relay, retries, DLQ, inbox, leases/fencing; Drizzle/Postgres. Использовать `OutboxTransport` к BullMQ с `jobId = message id`. |
-| `@nestjs/mail` | 1.0.1 | **взять как кандидата** | Транспорты SMTP/Resend/Postmark/SendGrid/SES; шаблоны; интеграция с outbox. |
+| `@nestjs/outbox` | 1.0.1 | **взять (M0-05, DEC-0024)** | `add(tx)`, relay, retries, DLQ, inbox, leases/fencing; Drizzle/Postgres. `OutboxTransport` к BullMQ с `jobId = message id`; live Valkey restart/AOF и outage-tolerant metrics — M0-06B/M6. |
+| `@nestjs/mail` | 1.0.1 | **взять (M0-05, DEC-0024)** | Транспорты SMTP/Resend/Postmark/SendGrid/SES; шаблоны; интеграция с outbox. M0-05 проверил ResendTransport через loopback mock; реальный домен/доставляемость — M0-06B. |
 | `@nestjs/webhooks` | 1.0.1 | **не брать для Lava** | Пакет ждёт Standard Webhooks/Stripe-схему; у Lava v3 своя `Lava-Signature` (HMAC-SHA256, `t`/`v1`) и `Lava-Event-Id`, но не Standard Webhooks headers/подпись. Lava webhook делаем тонким endpoint + outbox. |
 | `@nestjs/workflows` | 1.0.1 | **не в первой версии** | Долгие процессы с wait/signal/compensation; может пригодиться позже, но не тащить второй оркестратор в первую версию. |
 | `@nestjs/idempotency` | 1.0.1 | **spike, не критический путь** | HTTP-level `Idempotency-Key`; доменная идемпотентность всё равно на БД-ограничениях и командах. |
@@ -214,8 +214,8 @@
 ## 7. Evaluate в M0 (spike/decision packages)
 
 1. `@nestjs/authentication`: **M0-04 пройден (DEC-0023)** — User без email (Telegram-only), magic link + код, Telegram-shaped OIDC `id` vs `sub`, account linking, CSRF/trusted origins, Drizzle store contract, `__Host-sid`; живой Telegram/provider — M0-06B.
-2. `@nestjs/outbox`: Drizzle/Postgres 18.7, миграции, `OutboxTransport` → BullMQ с `jobId`, DLQ/лаг, inbox prune, поведение при отказе Valkey.
-3. `@nestjs/mail`: Resend transport, шаблоны, доставляемость, интеграция с outbox.
+2. `@nestjs/outbox`: **M0-05 пройден (DEC-0024)** — Drizzle/Postgres 18.7, миграции, `OutboxTransport` → BullMQ с `jobId`, DLQ/лаг, inbox prune, поведение при отказе Valkey через loopback-прокси; live restart/AOF — M0-06B/M6.
+3. `@nestjs/mail`: **M0-05 пройден (DEC-0024)** — ResendTransport, интеграция с outbox; живой Resend/домен и доставляемость — M0-06B/M1.
 4. `@nestjs/drizzle` 0.0.2 vs тонкий провайдер.
 5. `@nestjs/idempotency`: нужен ли HTTP-уровень поверх доменной идемпотентности.
 6. `@nestjs/resilience`: только read-only вызовы; не ломает ли unknown-политику.
