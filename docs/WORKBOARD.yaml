@@ -2,7 +2,7 @@ schema: 1
 project: mlmvpn
 state: active
 updated_at: '2026-12-27'
-current_milestone: M0
+current_milestone: M1
 rules:
 - docs/INDEX.md
 - docs/DEVELOPMENT_SYSTEM.md
@@ -11,7 +11,7 @@ rules:
 milestones:
 - id: M0
   title: Foundation and decisions
-  status: active
+  status: planned
   human_gate: true
   goal: Подготовить репозиторий, документацию, окружение, решения и доказательства стека до продуктового кода.
   exit_criteria:
@@ -31,9 +31,10 @@ milestones:
   - 'M0-11: baseline Lava 1.24.0 / Webhooks v3 обновлён; старт CYV-окна — с момента предоставления доступа.'
   - 'M0-12: baseline согласован с DEC-0011/12/13 (30 дней; active/deleted; удаление реферального узла).'
   - 'M0-13: DEC-0022 отражён в baseline (отмена активной Lava-подписки при удалении аккаунта).'
+  note: Paused by DEC-0026 for owner-approved local-first M1; M0-06B remains blocked; M0 is not accepted/closed.
 - id: M1
   title: Accounts and authentication
-  status: planned
+  status: active
   human_gate: true
   goal: Единый аккаунт, вход по email магической ссылкой/кодом, Telegram OIDC, привязка способов входа, состояния аккаунта
     и сессии.
@@ -1452,3 +1453,306 @@ packages:
     head_sha: 2bc0c7e12e9990a9fa451642c7c3503d4c5324ca
     approved_sha: 2bc0c7e12e9990a9fa451642c7c3503d4c5324ca
     ci_run: GitHub Actions run 52106189748 (verify/integration/compose success) on 2bc0c7e
+- id: M1-01
+  milestone: M1
+  title: 'User and account model: email fields, status, identities'
+  type: feature
+  status: in_progress
+  depends_on:
+  - M0-04
+  - M0-07
+  owner: orchestrator
+  goal: Реализовать единый аккаунт с независимыми verified_login_email и billing_email, состояниями active/deleted и внешними
+    идентичностями без изменения бизнес-правил.
+  scope_in:
+  - 'users: billing_email, verified_login_email, status active/deleted; нормализация'
+  - уникальность verified_login_email; billing_email не уникален и не даёт входа
+  - 'external_identities: Telegram sub отдельно от numeric id, uniqueness'
+  - Drizzle схема/миграция, repository, unit/integration tests
+  scope_out:
+  - auth endpoints, sessions, magic link, CSRF (M1-02)
+  - Telegram OIDC runtime (M1-03)
+  - account deletion endpoint и отзыв сессий (M1-04)
+  - billing/Lava/CYV и rate limit
+  inputs:
+  - docs/ARCHITECTURE_BASELINE.md §4.9, §10, §12.3, §16.4
+  - docs/DECISIONS.md DEC-0012, DEC-0018, DEC-0025, DEC-0026
+  - docs/WORKBOARD.yaml M1 plan
+  - M0-04 users/auth code and M0-05 outbox/mail spike
+  deliverables:
+  - users/external identities schema, migration, repository
+  - unit/integration tests field separation, uniqueness, Telegram numeric id
+  acceptance:
+  - verified_login_email уникален после нормализации; billing_email не уникален, не резервируется и не даёт email-входа.
+  - billing_email нормализуется как адрес, но может совпадать с billing_email или verified_login_email других аккаунтов.
+  - Состояния только active/deleted; Telegram-only аккаунт без email допустим; numeric Telegram id отдельно от sub.
+  - Существующие M0-04 auth/store тесты не ослаблены; миграция проходит migration:check.
+  tests:
+  - unit + integration PostgreSQL
+  - auth/store regression
+  evidence: []
+  risk: Расширение users может затронуть M0-04 OIDC resolver; нельзя менять business rules silently.
+  write_scope:
+  - src/users/
+  - src/auth/
+  - drizzle/
+  - test/users/
+  - test/auth/
+  critical: true
+  blocked_reason: null
+  history:
+  - from: backlog
+    to: ready
+    at: '2026-12-27'
+    by: owner
+    reason: owner authorized local-first M1; plan accepted via DEC-0026
+    ref: 'owner chat: делай'
+  - from: ready
+    to: in_progress
+    at: '2026-12-27'
+    by: orchestrator
+    reason: started M1-01 after M1 plan activation
+    ref: DEC-0026
+  human_gate: false
+  review:
+    required: true
+    reviewer: null
+    verdict: null
+    base_sha: null
+    head_sha: null
+    approved_sha: null
+    ci_run: null
+- id: M1-02
+  milestone: M1
+  title: 'Auth production wiring: magic link/code, sessions, CSRF, mail/outbox'
+  type: feature
+  status: backlog
+  depends_on:
+  - M1-01
+  - M0-05
+  - M0-10
+  owner: orchestrator
+  goal: 'Включить официальный Nest auth в основной API: magic link/код, сессии, CSRF/trusted origins и доставку email через
+    outbox/Resend вместо AuthMailSink.'
+  scope_in:
+  - AppModule/auth module wiring, env schema, trusted origins, CSRF bootstrap, cookie config
+  - magic link/code и sessions через @nestjs/authentication
+  - AuthMailSink заменяется на outbox/mail handler; ResendTransport
+  - auth e2e, session store contract, локальный staging smoke
+  scope_out:
+  - Telegram OIDC linking (M1-03)
+  - account deletion (M1-04)
+  - rate limit/hardening (M1-05)
+  - живые Telegram/Resend/публичный staging (M0-06B)
+  inputs:
+  - docs/ARCHITECTURE_BASELINE.md §4.9, §12.3, §16.4
+  - docs/DECISIONS.md DEC-0018, DEC-0023, DEC-0024, DEC-0025, DEC-0026
+  - M0-04 auth spike and M0-05 reliability spike
+  - docs/RUNBOOK.md §2.1, §4
+  deliverables:
+  - production AuthModule wiring, env schema and CSRF bootstrap
+  - magic-link/code + session flow through outbox/mail
+  - e2e and local staging smoke
+  acceptance:
+  - Magic link/код, сессии, cookie __Host-sid, CSRF и trusted origins работают в основном API.
+  - AuthMailSink больше не используется в production path; письмо идёт через outbox и ResendTransport (локальный mock).
+  - Env validation и production guard не пропускают запуск с неполной конфигурацией.
+  - M1-01 поля не смешиваются; аккаунт без email/Telegram работает по правилам M1-01.
+  tests:
+  - e2e auth/CSRF/session store contract
+  - outbox/mail integration test
+  - local staging smoke
+  evidence: []
+  risk: Интеграция auth/outbox/mail затрагивает AppModule и env; секреты и cookie-конфиг требуют review.
+  write_scope:
+  - src/auth/
+  - src/users/
+  - src/notifications/
+  - src/reliability/
+  - src/app.module.ts
+  - src/app.setup.ts
+  - src/main.ts
+  - src/config/env.ts
+  - test/auth/
+  - test/notifications/
+  - .env.example
+  critical: true
+  blocked_reason: null
+  history: []
+  human_gate: false
+  review:
+    required: true
+    reviewer: null
+    verdict: null
+    base_sha: null
+    head_sha: null
+    approved_sha: null
+    ci_run: null
+- id: M1-03
+  milestone: M1
+  title: Telegram OIDC and explicit account linking
+  type: feature
+  status: backlog
+  depends_on:
+  - M1-02
+  owner: orchestrator
+  goal: Подключить Telegram OIDC и явную привязку Telegram к существующему аккаунту; числовой id отдельно от sub, автослияние
+    по email запрещено.
+  scope_in:
+  - Telegram OIDC provider config и login flow
+  - явная привязка только из авторизованного аккаунта (link=true)
+  - numeric id/sub, OIDC mock tests, no auto-merge
+  scope_out:
+  - live Telegram credentials/HTTPS (M0-06B)
+  - account deletion (M1-04)
+  - Telegram bot adapter (M5)
+  inputs:
+  - docs/ARCHITECTURE_BASELINE.md §4.9, §12.3, §16.4
+  - docs/DECISIONS.md DEC-0017, DEC-0018, DEC-0023, DEC-0026
+  - M0-04 Telegram-shaped OIDC spike
+  - docs/RUNBOOK.md §2.1
+  deliverables:
+  - Telegram OIDC and explicit linking
+  - mock OIDC e2e and numeric-id/no-auto-merge tests
+  acceptance:
+  - Telegram OIDC login создаёт/находит аккаунт по sub, сохраняя numeric id отдельно.
+  - Привязка выполняется только после явного действия авторизованного аккаунта; email-совпадение не сливает аккаунты.
+  - Deleted account cannot complete OIDC login; ошибки конфликтов не создают второй аккаунт.
+  - Live provider check явно остаётся M0-06B и не выдаётся за пройденный.
+  tests:
+  - mock OIDC e2e
+  - linking/no-auto-merge/conflict tests
+  evidence: []
+  risk: Telegram OIDC live-контракт и HTTPS не проверены; mock может отличаться от провайдера.
+  write_scope:
+  - src/auth/
+  - test/auth/
+  critical: true
+  blocked_reason: null
+  history: []
+  human_gate: false
+  review:
+    required: true
+    reviewer: null
+    verdict: null
+    base_sha: null
+    head_sha: null
+    approved_sha: null
+    ci_run: null
+- id: M1-04
+  milestone: M1
+  title: Account deletion, session revocation and identity release
+  type: feature
+  status: backlog
+  depends_on:
+  - M1-01
+  - M1-03
+  - M0-13
+  owner: orchestrator
+  goal: 'Разрешить пользователю удалить аккаунт: только active/deleted, отзыв сессий, освобождение verified_login_email/Telegram
+    identity и outbox-событие для отмены Lava-подписки.'
+  scope_in:
+  - user-initiated deletion, status active/deleted, terminal behavior
+  - session revocation and OIDC login refusal for deleted account
+  - release verified_login_email and Telegram identity; new registration is a new account
+  - durable outbox event for Lava cancellation contract
+  scope_out:
+  - Lava subscription cancellation adapter (M3)
+  - financial/audit retention implementation (M3+), except the event contract
+  - Telegram bot deletion UX (M5)
+  inputs:
+  - docs/ARCHITECTURE_BASELINE.md §4.9, §12.3, §13, §16.4
+  - docs/DECISIONS.md DEC-0012, DEC-0013, DEC-0018, DEC-0022, DEC-0026
+  - M0-13 baseline cancellation rule
+  - M1-01/M1-03 implementations
+  deliverables:
+  - deletion endpoint/use case and outbox event
+  - revocation/release/refusal tests
+  acceptance:
+  - Удаление инициирует только сам активный пользователь; других состояний кроме active/deleted нет.
+  - После удаления сессии недействительны, OIDC-вход и email-вход невозможны, verified_login_email/Telegram identity освобождаются.
+  - Новая регистрация создаёт отдельный аккаунт; старый аккаунт терминально deleted.
+  - Создаётся durable outbox event с контрактом для отмены Lava-подписки; фактический adapter остаётся M3 и не имитируется.
+  tests:
+  - e2e deletion/session revocation/identity release
+  - outbox event and new-registration tests
+  evidence: []
+  risk: Смешивание с financial retention/Lava cancellation; без M3 удаление не считается production-готовым.
+  write_scope:
+  - src/auth/
+  - src/users/
+  - src/reliability/
+  - test/auth/
+  - test/users/
+  critical: true
+  blocked_reason: null
+  history: []
+  human_gate: false
+  review:
+    required: true
+    reviewer: null
+    verdict: null
+    base_sha: null
+    head_sha: null
+    approved_sha: null
+    ci_run: null
+- id: M1-05
+  milestone: M1
+  title: Rate limiting, auth hardening and local staging smoke
+  type: hardening
+  status: backlog
+  depends_on:
+  - M1-02
+  - M1-03
+  - M1-04
+  owner: orchestrator
+  goal: Закрыть auth abuse/rate limits, cookie/CSRF hardening и проверить M1 на локальном staging без выдачи live-провайдеров
+    за проверенные.
+  scope_in:
+  - '@nestjs/throttler + rate-limiter-flexible/Valkey'
+  - лимиты magic-link/OIDC/code и trust boundaries
+  - cookie/CSRF/session security tests, secret/config scan
+  - local staging smoke on M0-10
+  scope_out:
+  - публичный staging, live Telegram/Resend/CYV/Lava (M0-06B)
+  - production deploy (M8)
+  inputs:
+  - docs/DECISIONS.md DEC-0018, DEC-0023, DEC-0024, DEC-0025, DEC-0026
+  - docs/BUILD_VS_BUY.md rate limit/store rows
+  - docs/RUNBOOK.md §2.1
+  - M0-04 auth spike, M0-10 local staging
+  deliverables:
+  - rate limit configuration and shared Valkey store
+  - auth hardening tests and local staging smoke evidence
+  acceptance:
+  - Magic-link/OIDC/code endpoints имеют проверяемые лимиты и не раскрывают наличие аккаунта.
+  - CSRF/trusted origins, cookie settings, sessions и store contract проверены тестами.
+  - Секреты не попадают в git/логи/образ; конфигурация не запускается с небезопасными defaults.
+  - Local staging smoke M1 пройден; публичные live-проверки явно остаются blocked M0-06B.
+  tests:
+  - unit/integration/e2e rate limits, CSRF, cookie, session
+  - local staging smoke and secret scan
+  evidence: []
+  risk: Rate limit store и auth endpoints — критический путь; локальный staging не заменяет public M0-06B.
+  write_scope:
+  - src/auth/
+  - src/config/env.ts
+  - src/app.setup.ts
+  - src/main.ts
+  - package.json
+  - pnpm-lock.yaml
+  - test/auth/
+  - scripts/staging/
+  - .env.example
+  critical: true
+  blocked_reason: null
+  history: []
+  human_gate: false
+  review:
+    required: true
+    reviewer: null
+    verdict: null
+    base_sha: null
+    head_sha: null
+    approved_sha: null
+    ci_run: null
