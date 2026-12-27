@@ -1,19 +1,17 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, sql } from 'drizzle-orm';
-import type { Database } from '../db/database.service.js';
 import { DatabaseService } from '../db/database.service.js';
 import { users } from '../users/schema.js';
 import { FUNDING_FACT_PORT, type FundingFactPort } from './funding-fact.port.js';
-import { ReferralRepository } from './referrals.repository.js';
+import {
+  ReferralRepository,
+  type ReferralTransaction,
+} from './referrals.repository.js';
 import {
   accountQualification,
   qualificationHistory,
   referralEdges,
 } from './schema.js';
-
-type QualificationTransaction = Parameters<
-  Parameters<Database['transaction']>[0]
->[0];
 
 export const QUALIFIED_DIRECT_REFERRALS = 3;
 
@@ -57,12 +55,24 @@ export class QualificationEngine {
   async recalculate(accountId: string): Promise<QualificationRecalculation> {
     return this.database.db.transaction(async (tx) => {
       await this.referrals.lockForest(tx);
-      return this.recalculateUp(tx, accountId, new Date());
+      return this.recalculateInTransaction(tx, accountId);
     });
   }
 
+  /**
+   * Transaction-scoped entry point for structural mutations and funding-fact
+   * hooks. The caller must hold the referral forest lock for the transaction.
+   */
+  async recalculateInTransaction(
+    tx: ReferralTransaction,
+    accountId: string,
+    evaluatedAt = new Date(),
+  ): Promise<QualificationRecalculation> {
+    return this.recalculateUp(tx, accountId, evaluatedAt);
+  }
+
   private async recalculateUp(
-    tx: QualificationTransaction,
+    tx: ReferralTransaction,
     startAccountId: string,
     evaluatedAt: Date,
   ): Promise<QualificationRecalculation> {
@@ -90,7 +100,7 @@ export class QualificationEngine {
   }
 
   private async evaluateAndStore(
-    tx: QualificationTransaction,
+    tx: ReferralTransaction,
     accountId: string,
     evaluatedAt: Date,
   ): Promise<{ changed: boolean }> {

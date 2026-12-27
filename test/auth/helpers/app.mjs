@@ -5,6 +5,7 @@ import { Test } from '@nestjs/testing';
 import { InMemoryMailTransport, MailTransport } from '@nestjs/mail';
 import { AppModule } from '../../../dist/app.module.js';
 import { configureApp } from '../../../dist/app.setup.js';
+import { FUNDING_FACT_PORT } from '../../../dist/referrals/funding-fact.port.js';
 
 const TEST_ENV = {
   NODE_ENV: 'test',
@@ -25,6 +26,7 @@ export async function createAuthTestApp({
   telegramIssuer,
   valkeyUrl,
   rateLimit,
+  fundingFactPort,
 }) {
   const env = {
     ...TEST_ENV,
@@ -59,12 +61,17 @@ export async function createAuthTestApp({
   };
 
   try {
-    const moduleRef = await Test.createTestingModule({
+    let builder = Test.createTestingModule({
       imports: [AppModule],
     })
       .overrideProvider(MailTransport)
-      .useValue(mailbox)
-      .compile();
+      .useValue(mailbox);
+    if (fundingFactPort) {
+      builder = builder
+        .overrideProvider(FUNDING_FACT_PORT)
+        .useValue(fundingFactPort);
+    }
+    const moduleRef = await builder.compile();
     app = moduleRef.createNestApplication();
     app.useLogger(false);
     configureApp(app, { swagger: false });

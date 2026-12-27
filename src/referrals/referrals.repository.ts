@@ -10,11 +10,17 @@ import { DatabaseService } from '../db/database.service.js';
 import { users } from '../users/schema.js';
 import { referralEdges, referralHistory, referralLinks } from './schema.js';
 
-type ReferralTransaction = Parameters<Parameters<Database['transaction']>[0]>[0];
+export type ReferralTransaction = Parameters<
+  Parameters<Database['transaction']>[0]
+>[0];
 
 export interface ParentChange {
   changed: boolean;
   previousParentId: string | null;
+}
+
+export interface AccountReferralRemoval {
+  formerParentId: string | null;
 }
 
 /**
@@ -26,58 +32,70 @@ export class ReferralRepository {
   constructor(private readonly database: DatabaseService) {}
 
   async setParent(accountId: string, parentId: string): Promise<ParentChange> {
-    return this.database.db.transaction(async (tx) => {
-      await this.lockForest(tx);
-      if (accountId === parentId) {
-        throw new BadRequestException('An account cannot be its own parent');
-      }
-
-      const [account] = await tx
-        .select({ status: users.status })
-        .from(users)
-        .where(eq(users.id, accountId));
-      if (!account || account.status !== 'active') {
-        throw new NotFoundException('Active account not found');
-      }
-      const [parent] = await tx
-        .select({ status: users.status })
-        .from(users)
-        .where(eq(users.id, parentId));
-      if (!parent || parent.status !== 'active') {
-        throw new NotFoundException('Active inviter not found');
-      }
-
-      const [edge] = await tx
-        .select({ parentId: referralEdges.parentId })
-        .from(referralEdges)
-        .where(eq(referralEdges.accountId, accountId));
-      const previousParentId = edge?.parentId ?? null;
-      if (previousParentId === parentId) {
-        return { changed: false, previousParentId };
-      }
-
-      await this.assertNoCycle(tx, accountId, parentId);
-      await tx
-        .insert(referralEdges)
-        .values({ accountId, parentId })
-        .onConflictDoUpdate({
-          target: referralEdges.accountId,
-          set: { parentId, updatedAt: new Date() },
-        });
-      await tx.insert(referralHistory).values({
-        accountId,
-        previousParentId,
-        newParentId: parentId,
-        action: previousParentId ? 'reparent' : 'attach',
-      });
-      return { changed: true, previousParentId };
-    });
+    return this.database.db.transaction((tx) =>
+      this.setParentInTransaction(tx, accountId, parentId),
+    );
   }
 
-  async removeAccount(accountId: string): Promise<void> {
-    await this.database.db.transaction(async (tx) => {
-      await this.removeAccountInTransaction(tx, accountId);
+  /**
+   * Transaction-scoped structural write. The caller must keep the
+   * transaction open for any qualification recalculation and commit.
+   */
+  async setParentInTransaction(
+    tx: ReferralTransaction,
+    accountId: string,
+    parentId: string,
+  ): Promise<ParentChange> {
+    await this.lockForest(tx);
+    if (accountId === parentId) {
+      throw new BadRequestException('An account cannot be its own parent');
+    }
+
+    const [account] = await tx
+      .select({ status: users.status })
+      .from(users)
+      .where(eq(users.id, accountId));
+    if (!account || account.status !== 'active') {
+      throw new NotFoundException('Active account not found');
+    }
+    const [parent] = await tx
+      .select({ status: users.status })
+      .from(users)
+      .where(eq(users.id, parentId));
+    if (!parent || parent.status !== 'active') {
+      throw new NotFoundException('Active inviter not found');
+    }
+
+    const [edge] = await tx
+      .select({ parentId: referralEdges.parentId })
+      .from(referralEdges)
+      .where(eq(referralEdges.accountId, accountId));
+    const previousParentId = edge?.parentId ?? null;
+    if (previousParentId === parentId) {
+      return { changed: false, previousParentId };
+    }
+
+    await this.assertNoCycle(tx, accountId, parentId);
+    await tx
+      .insert(referralEdges)
+      .values({ accountId, parentId })
+      .onConflictDoUpdate({
+        target: referralEdges.accountId,
+        set: { parentId, updatedAt: new Date() },
+      });
+    await tx.insert(referralHistory).values({
+      accountId,
+      previousParentId,
+      newParentId: parentId,
+      action: previousParentId ? 'reparent' : 'attach',
     });
+    return { changed: true, previousParentId };
+  }
+
+  async removeAccount(accountId: string): Promise<AccountReferralRemoval> {
+    return this.database.db.transaction((tx) =>
+      this.removeAccountInTransaction(tx, accountId),
+    );
   }
 
   /**
@@ -89,12 +107,13 @@ export class ReferralRepository {
   async removeAccountInTransaction(
     tx: ReferralTransaction,
     accountId: string,
-  ): Promise<void> {
+  ): Promise<AccountReferralRemoval> {
     await this.lockForest(tx);
     const [edge] = await tx
       .select({ parentId: referralEdges.parentId })
       .from(referralEdges)
       .where(eq(referralEdges.accountId, accountId));
+    const formerParentId = edge?.parentId ?? null;
     const children = await tx
       .select({ accountId: referralEdges.accountId })
       .from(referralEdges)
@@ -128,6 +147,7 @@ export class ReferralRepository {
         .set({ parentId: null, updatedAt: new Date() })
         .where(eq(referralEdges.parentId, accountId));
     }
+    return { formerParentId };
   }
 
   /**

@@ -7,7 +7,7 @@ import {
   ACCOUNT_DELETED_TOPIC,
   accountDeletedSchema,
 } from '../reliability/account-deletion.types.js';
-import { ReferralRepository } from '../referrals/referrals.repository.js';
+import { ReferralService } from '../referrals/referrals.service.js';
 import { externalIdentities, users } from '../users/schema.js';
 
 @Injectable()
@@ -17,7 +17,7 @@ export class AccountDeletionService {
   constructor(
     private readonly database: DatabaseService,
     private readonly outbox: Outbox,
-    private readonly referrals: ReferralRepository,
+    private readonly referrals: ReferralService,
     private readonly signInService: SignInService,
   ) {}
 
@@ -32,7 +32,7 @@ export class AccountDeletionService {
       // Take the referral forest lock before touching the account row. A
       // concurrent attach takes the same lock before inserting referral FKs;
       // the opposite order could deadlock on the users row/key-share lock.
-      await this.referrals.removeAccountInTransaction(tx, userId);
+      const removal = await this.referrals.removeAccountInTransaction(tx, userId);
       const [deleted] = await tx
         .update(users)
         .set({
@@ -48,6 +48,11 @@ export class AccountDeletionService {
       await tx
         .delete(externalIdentities)
         .where(eq(externalIdentities.userId, userId));
+      await this.referrals.recalculateAfterAccountDeletion(
+        tx,
+        userId,
+        removal.formerParentId,
+      );
       await this.outbox.add(tx, {
         topic: ACCOUNT_DELETED_TOPIC,
         payload,
