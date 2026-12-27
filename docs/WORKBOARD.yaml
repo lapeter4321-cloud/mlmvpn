@@ -1142,6 +1142,7 @@ packages:
   write_scope:
   - docs/ARCHITECTURE_BASELINE.md
   - docs/WORKBOARD.yaml
+  - docs/STATUS.md
   critical: true
   blocked_reason: null
   history:
