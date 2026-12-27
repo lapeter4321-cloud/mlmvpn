@@ -1002,7 +1002,7 @@ packages:
   milestone: M0
   title: Lava 1.24 baseline alignment and access timing
   type: foundation
-  status: in_progress
+  status: done
   depends_on:
   - M0-06A
   owner: orchestrator
@@ -1034,7 +1034,15 @@ packages:
   tests:
   - grep по baseline/BUILD_VS_BUY/EXTERNAL_CONTRACTS на stale Lava-термины
   - pnpm board:validate, status:generate, board:check
-  evidence: []
+  evidence:
+  - 'DEC-0020: Lava Public API 1.24.0 / Webhooks v3 accepted; DEC-0021: CYV access window starts on provision.'
+  - baseline §3.3, §4.3, §6.4, §8, §9.2, §9.2.1, §10, §11, §16.3, §17 and BUILD_VS_BUY §4.3 updated; legacy separated; business
+    rules unchanged.
+  - M3 exit criteria updated to payment adapter/webhook v3/paymentIntentId/renewal id; no stale contractId as current.
+  - 'Review: APPROVE by m0-11-review after CHANGES_REQUESTED; PR #17 merged as 2eb7563.'
+  - 'M0-06B remains blocked: CYV access will be provided when needed; Lava account/offer, Telegram bot/HTTPS, Resend domain
+    open.'
+  - M0-06A inventory access wording aligned with DEC-0021.
   risk: Lava 1.24.0 — публичный снимок; live-поведение остаётся за M0-06B/M3; изменение baseline затрагивает несколько разделов
   write_scope:
   - docs/ARCHITECTURE_BASELINE.md
@@ -1057,12 +1065,36 @@ packages:
     by: orchestrator
     reason: started baseline alignment
     ref: M0-11
+  - from: in_progress
+    to: in_review
+    at: '2026-12-27'
+    by: orchestrator
+    reason: baseline/BUILD_VS_BUY/inventory alignment ready for review
+    ref: 936f03fe39a5fd9fbd83968f32debc80c6b7e170
+  - from: in_review
+    to: approved
+    at: '2026-12-27'
+    by: m0-11-review
+    reason: APPROVE after CHANGES_REQUESTED fixes
+    ref: 936f03fe39a5fd9fbd83968f32debc80c6b7e170
+  - from: approved
+    to: merged
+    at: '2026-12-27'
+    by: orchestrator
+    reason: 'PR #17 merged'
+    ref: 2eb7563ac4752911e2c21a10748b39d94df6fb9c
+  - from: merged
+    to: done
+    at: '2026-12-27'
+    by: orchestrator
+    reason: M0-11 baseline alignment closed
+    ref: 2eb7563ac4752911e2c21a10748b39d94df6fb9c
   human_gate: false
   review:
     required: true
-    reviewer: null
-    verdict: null
-    base_sha: null
-    head_sha: null
-    approved_sha: null
-    ci_run: null
+    reviewer: m0-11-review
+    verdict: APPROVE
+    base_sha: 1029ee6aabaabdafc02a533b1fbaad36ffd0cd54
+    head_sha: 936f03fe39a5fd9fbd83968f32debc80c6b7e170
+    approved_sha: 936f03fe39a5fd9fbd83968f32debc80c6b7e170
+    ci_run: GitHub Actions run 52099638634 (verify/integration/compose success) on 936f03f
