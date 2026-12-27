@@ -1059,7 +1059,7 @@ packages:
   milestone: M0
   title: Staging, secrets and deployment skeleton
   type: foundation
-  status: backlog
+  status: in_progress
   depends_on:
   - M0-02
   - M0-07
@@ -1096,7 +1096,19 @@ packages:
   human_gate: false
   critical: true
   blocked_reason: null
-  history: []
+  history:
+  - from: backlog
+    to: ready
+    at: '2026-12-27'
+    by: owner
+    reason: owner selected M0-10; staging will be local per DEC-0025
+    ref: owner chat
+  - from: ready
+    to: in_progress
+    at: '2026-12-27'
+    by: orchestrator
+    reason: started local staging, HTTPS and deploy/rollback skeleton
+    ref: DEC-0025
   review:
     required: true
     reviewer: null
@@ -1105,6 +1117,12 @@ packages:
     head_sha: null
     approved_sha: null
     ci_run: null
+  inputs:
+  - docs/ARCHITECTURE_BASELINE.md §13, §16.5
+  - docs/DECISIONS.md DEC-0002, DEC-0014, DEC-0017, DEC-0025
+  - docs/RUNBOOK.md §4–§5
+  - docs/DEVELOPMENT_SYSTEM.md §12–§13
+  - 'owner chat 2026-12-27: local staging instead of rented VPS'
 - id: M0-11
   milestone: M0
   title: Lava 1.24 baseline alignment and access timing
