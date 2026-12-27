@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { DatabaseModule } from '../db/database.module.js';
+import { ReferralsModule } from '../referrals/referrals.module.js';
 import { UsersModule } from '../users/users.module.js';
 import {
   AuthController,
@@ -16,7 +17,7 @@ import { SessionAuth } from './session-auth.provider.js';
 import { UserPolicy } from './user.policy.js';
 
 @Module({
-  imports: [DatabaseModule, UsersModule, AuthRateLimitModule],
+  imports: [DatabaseModule, UsersModule, AuthRateLimitModule, ReferralsModule],
   controllers: [
     MagicLinkController,
     OidcController,
