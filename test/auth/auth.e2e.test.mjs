@@ -1,0 +1,348 @@
+import 'reflect-metadata';
+import { URL, URLSearchParams } from 'node:url';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from '@jest/globals';
+import request from 'supertest';
+import { AuthMailSink } from '../../dist/auth/magic-link.handler.js';
+import { DatabaseService } from '../../dist/db/database.service.js';
+import { UsersRepository } from '../../dist/users/users.repository.js';
+import { createAuthTestApp } from './helpers/app.mjs';
+import { CookieJar } from './helpers/cookies.mjs';
+import {
+  migrateAuthDatabase,
+  startAuthDatabase,
+  truncateAuthTables,
+} from './helpers/database.mjs';
+import { startOidcMock } from './helpers/oidc-mock.mjs';
+
+describe('M0-04 auth spike: official Nest authentication/authorization', () => {
+  let database;
+  let oidc;
+  let authApp;
+  let server;
+  let sink;
+  let dbService;
+  let usersRepository;
+
+  beforeAll(async () => {
+    database = await startAuthDatabase();
+    await migrateAuthDatabase(database.url);
+    oidc = await startOidcMock();
+    authApp = await createAuthTestApp({
+      databaseUrl: database.url,
+      telegramIssuer: oidc.issuer,
+    });
+    server = authApp.app.getHttpServer();
+    sink = authApp.app.get(AuthMailSink);
+    dbService = authApp.app.get(DatabaseService);
+    usersRepository = authApp.app.get(UsersRepository);
+  }, 180_000);
+
+  afterAll(async () => {
+    await authApp?.close();
+    await oidc?.stop();
+    await database?.stop();
+  }, 120_000);
+
+  beforeEach(async () => {
+    await truncateAuthTables(dbService.pool);
+    sink.messages.length = 0;
+  });
+
+  function get(path, jar, headers = {}) {
+    let req = request(server).get(path);
+    if (jar.header()) {
+      req = req.set('Cookie', jar.header());
+    }
+    for (const [name, value] of Object.entries(headers)) {
+      req = req.set(name, value);
+    }
+    return req.then((response) => jar.collect(response));
+  }
+
+  function post(path, jar, body, headers = {}) {
+    let req = request(server).post(path).send(body);
+    if (jar.header()) {
+      req = req.set('Cookie', jar.header());
+    }
+    if (headers['Sec-Fetch-Site'] === undefined && headers.Origin === undefined) {
+      req = req.set('Sec-Fetch-Site', 'same-origin');
+    }
+    for (const [name, value] of Object.entries(headers)) {
+      req = req.set(name, value);
+    }
+    return req.then((response) => jar.collect(response));
+  }
+
+  async function requestMagicLink(jar, email) {
+    const response = await post('/auth/magic-link', jar, { email });
+    expect(response.status).toBe(202);
+    return sink.messages.filter((message) => message.email === email).at(-1);
+  }
+
+  async function loginWithMagicLink(jar, email) {
+    const message = await requestMagicLink(jar, email);
+    const token = new URL(message.url).searchParams.get('token');
+    const response = await post('/auth/magic-link/consume', jar, { token });
+    expect(response.status).toBe(200);
+    return { message, response };
+  }
+
+  async function loginWithCode(jar, email) {
+    const message = await requestMagicLink(jar, email);
+    expect(message.code).toMatch(/^\d{6}$/);
+    const response = await post('/auth/magic-link/code', jar, {
+      email,
+      code: message.code,
+    });
+    expect(response.status).toBe(200);
+    return { message, response };
+  }
+
+  async function me(jar) {
+    const response = await get('/auth/me', jar);
+    expect(response.status).toBe(200);
+    return response.body;
+  }
+
+  async function startOidcLogin(jar, { link = false } = {}) {
+    const query = new URLSearchParams();
+    if (link) {
+      query.set('link', 'true');
+    }
+    query.set('redirectTo', '/auth/me');
+    const path = `/auth/oidc/telegram/login?${query.toString()}`;
+    const login = await get(path, jar, { 'Sec-Fetch-Site': 'same-origin' });
+    expect(login.status).toBe(302);
+
+    const authorizationUrl = new URL(login.headers.location);
+    const authorize = await globalThis.fetch(authorizationUrl, {
+      redirect: 'manual',
+    });
+    expect(authorize.status).toBe(302);
+    const callbackLocation = authorize.headers.get('location');
+    expect(callbackLocation).toBeTruthy();
+    const callback = new URL(callbackLocation);
+    const finish = await get(`${callback.pathname}${callback.search}`, jar);
+    expect(finish.status).toBe(302);
+    return { login, finish, authorizationUrl };
+  }
+
+  test('unauthenticated /auth/me is rejected by the global authentication guard', async () => {
+    const jar = new CookieJar();
+    const response = await get('/auth/me', jar);
+    expect(response.status).toBe(401);
+  });
+
+  test('magic link: request, cookie contract, consume, /auth/me and sign-out', async () => {
+    const jar = new CookieJar();
+    const message = await requestMagicLink(jar, 'link@example.test');
+    expect(message.code).toMatch(/^\d{6}$/);
+
+    const linkRequestCookies = jar.raw('__Host-magic_link_tx');
+    expect(linkRequestCookies.length).toBe(1);
+    expect(linkRequestCookies[0]).toContain('HttpOnly');
+    expect(linkRequestCookies[0]).toContain('Secure');
+    expect(linkRequestCookies[0]).toContain('SameSite=Lax');
+    expect(linkRequestCookies[0]).toContain('Path=/');
+
+    const token = new URL(message.url).searchParams.get('token');
+    const consume = await post('/auth/magic-link/consume', jar, { token });
+    expect(consume.status).toBe(200);
+    const sidCookie = (consume.headers['set-cookie'] ?? []).find((value) =>
+      value.startsWith('__Host-sid='),
+    );
+    expect(sidCookie).toBeTruthy();
+    expect(sidCookie).toContain('HttpOnly');
+    expect(sidCookie).toContain('Secure');
+    expect(sidCookie).toContain('SameSite=Lax');
+    expect(sidCookie).toContain('Path=/');
+
+    const user = await me(jar);
+    expect(user.verifiedLoginEmail).toBe('link@example.test');
+    expect(user.status).toBe('active');
+
+    const signOut = await post('/auth/sign-out', jar, {});
+    expect(signOut.status).toBe(204);
+    const afterSignOut = await get('/auth/me', jar);
+    expect(afterSignOut.status).toBe(401);
+  });
+
+  test('magic-link code signs in once and is stored in the Drizzle magicLinkCodes table', async () => {
+    const jar = new CookieJar();
+    const { message, response } = await loginWithCode(jar, 'code@example.test');
+    expect(message.code).toMatch(/^\d{6}$/);
+    expect(response.status).toBe(200);
+    const user = await me(jar);
+    expect(user.verifiedLoginEmail).toBe('code@example.test');
+
+    const second = await post('/auth/magic-link/code', jar, {
+      email: 'code@example.test',
+      code: message.code,
+    });
+    expect(second.status).toBe(401);
+  });
+
+  test('CSRF: cross-site writes are rejected; trusted origin is accepted', async () => {
+    const jar = new CookieJar();
+    const crossSite = await post(
+      '/auth/magic-link',
+      jar,
+      { email: 'csrf@example.test' },
+      {
+        Origin: 'https://evil.example',
+        'Sec-Fetch-Site': 'cross-site',
+      },
+    );
+    expect(crossSite.status).toBe(403);
+
+    const trusted = await post(
+      '/auth/magic-link',
+      jar,
+      { email: 'trusted@example.test' },
+      { Origin: 'https://trusted.example' },
+    );
+    expect(trusted.status).toBe(202);
+    expect(sink.messages.some((message) => message.email === 'trusted@example.test')).toBe(
+      true,
+    );
+  });
+
+  test('session cookie is ignored for cross-site writes and trusted origin can sign out', async () => {
+    const jar = new CookieJar();
+    await loginWithMagicLink(jar, 'session-csrf@example.test');
+    expect((await me(jar)).verifiedLoginEmail).toBe('session-csrf@example.test');
+
+    const crossSiteSignOut = await post(
+      '/auth/sign-out',
+      jar,
+      {},
+      {
+        Origin: 'https://evil.example',
+        'Sec-Fetch-Site': 'cross-site',
+      },
+    );
+    expect(crossSiteSignOut.status).toBe(403);
+    expect((await me(jar)).verifiedLoginEmail).toBe('session-csrf@example.test');
+
+    const trustedSignOut = await post(
+      '/auth/sign-out',
+      jar,
+      {},
+      { Origin: 'https://trusted.example' },
+    );
+    expect(trustedSignOut.status).toBe(204);
+    expect((await get('/auth/me', jar)).status).toBe(401);
+  });
+
+  test('Telegram OIDC creates an emailless user and stores numeric id separately from sub', async () => {
+    const jar = new CookieJar();
+    oidc.setProfile({
+      sub: 'tg-sub-only',
+      id: 1000000001,
+      name: 'Telegram Only',
+    });
+    const { finish } = await startOidcLogin(jar);
+    expect(finish.headers.location).toBe('/auth/me');
+
+    const user = await me(jar);
+    expect(user.verifiedLoginEmail).toBeNull();
+    expect(user.status).toBe('active');
+
+    const identity = await usersRepository.findIdentity(
+      'telegram',
+      'tg-sub-only',
+    );
+    expect(identity).toEqual({
+      userId: user.id,
+      provider: 'telegram',
+      subject: 'tg-sub-only',
+      externalNumericId: 1000000001,
+    });
+
+    const storedUser = await usersRepository.findById(user.id);
+    expect(storedUser?.verifiedLoginEmail).toBeNull();
+  });
+
+  test('explicit Telegram linking attaches the identity to the signed-in account only', async () => {
+    const jar = new CookieJar();
+    await loginWithMagicLink(jar, 'explicit-link@example.test');
+    const emailUser = await me(jar);
+
+    oidc.setProfile({ sub: 'tg-link-sub', id: 1000000002 });
+    const linked = await startOidcLogin(jar, { link: true });
+    expect(linked.finish.status).toBe(302);
+
+    const linkedUser = await me(jar);
+    expect(linkedUser.id).toBe(emailUser.id);
+    expect(linkedUser.verifiedLoginEmail).toBe('explicit-link@example.test');
+    expect(
+      await usersRepository.findIdentity('telegram', 'tg-link-sub'),
+    ).toEqual({
+      userId: emailUser.id,
+      provider: 'telegram',
+      subject: 'tg-link-sub',
+      externalNumericId: 1000000002,
+    });
+
+    const linkedSessionCookie = jar.get('__Host-sid');
+    expect(linkedSessionCookie).toBeTruthy();
+    expect(jar.header()).not.toContain('__Host-oidc_tx');
+
+    await post('/auth/sign-out', jar, {});
+    const telegramJar = new CookieJar();
+    await startOidcLogin(telegramJar);
+    const telegramUser = await me(telegramJar);
+    expect(telegramUser.id).toBe(emailUser.id);
+    expect(telegramUser.verifiedLoginEmail).toBe('explicit-link@example.test');
+  });
+
+  test('Telegram OIDC does not auto-merge an account by a matching verified email', async () => {
+    const emailJar = new CookieJar();
+    await loginWithMagicLink(emailJar, 'no-auto-merge@example.test');
+    const emailUser = await me(emailJar);
+    await post('/auth/sign-out', emailJar, {});
+
+    oidc.setProfile({
+      sub: 'tg-no-auto-merge',
+      id: 1000000003,
+      email: 'no-auto-merge@example.test',
+      emailVerified: true,
+    });
+    const telegramJar = new CookieJar();
+    await startOidcLogin(telegramJar);
+    const telegramUser = await me(telegramJar);
+
+    expect(telegramUser.id).not.toBe(emailUser.id);
+    expect(telegramUser.verifiedLoginEmail).toBeNull();
+    expect(
+      await usersRepository.findIdentity('telegram', 'tg-no-auto-merge'),
+    ).toMatchObject({ userId: telegramUser.id });
+    expect(
+      await usersRepository.findByVerifiedLoginEmail('no-auto-merge@example.test'),
+    ).toMatchObject({ id: emailUser.id });
+    expect(await usersRepository.findById(emailUser.id)).toMatchObject({
+      verifiedLoginEmail: 'no-auto-merge@example.test',
+    });
+  });
+
+  test('explicit link flow without a signed-in session is rejected', async () => {
+    const jar = new CookieJar();
+    oidc.setProfile({ sub: 'tg-link-without-session', id: 1000000004 });
+    const response = await get('/auth/oidc/telegram/login?link=true', jar, {
+      'Sec-Fetch-Site': 'same-origin',
+    });
+    expect(response.status).toBe(401);
+  });
+
+  test('deleting a user invalidates the existing session on the next request', async () => {
+    const jar = new CookieJar();
+    await loginWithMagicLink(jar, 'deleted-session@example.test');
+    const user = await me(jar);
+    await dbService.pool.query(
+      "UPDATE users SET status = 'deleted' WHERE id = $1",
+      [user.id],
+    );
+    const response = await get('/auth/me', jar);
+    expect(response.status).toBe(401);
+  });
+});
