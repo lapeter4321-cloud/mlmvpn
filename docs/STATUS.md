@@ -6,7 +6,7 @@
 - Проект: mlmvpn
 - Состояние: active
 - Текущий milestone: M0 — Foundation and decisions (active)
-- Пакетов: 11
+- Пакетов: 12
 
 ## Сводка по статусам
 
@@ -15,13 +15,13 @@
 | backlog | 3 |
 | blocked | 1 |
 | ready | 0 |
-| in_progress | 0 |
+| in_progress | 1 |
 | in_review | 0 |
 | changes_requested | 0 |
 | approved | 0 |
 | merged | 0 |
 | done | 7 |
-| Итого | 11 |
+| Итого | 12 |
 
 ## Пакеты
 
@@ -38,10 +38,11 @@
 | M0-07 | M0 | P0 product and NFR decisions | done | M0-00 | — |
 | M0-08 | M0 | Workboard automation and STATUS | done | M0-01 | APPROVE |
 | M0-10 | M0 | Staging, secrets and deployment skeleton | backlog | M0-02, M0-07 | — |
+| M0-11 | M0 | Lava 1.24 baseline alignment and access timing | in_progress | M0-06A | — |
 
 ## В работе (in_progress)
 
-- нет
+- M0-11 — Lava 1.24 baseline alignment and access timing (owner: orchestrator; с 2026-12-27)
 
 ## На ревью (in_review)
 
@@ -49,7 +50,7 @@
 
 ## Заблокировано (blocked)
 
-- M0-06B — External contract live access validation (причина: Ожидает тестовые доступы/условия: дата старта CYV, аккаунт/оффер Lava, тестовый бот и HTTPS Telegram, домен/DNS Resend.)
+- M0-06B — External contract live access validation (причина: Ожидает: владелец предоставит CYV-доступ, когда он реально понадобится (2-месячное окно начнётся с момента предоставления); тестовый аккаунт/оффер Lava; Telegram-бот/HTTPS; домен/DNS Resend.)
 
 ## Следующие eligible пакеты
 

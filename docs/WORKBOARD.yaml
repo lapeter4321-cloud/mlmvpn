@@ -28,6 +28,7 @@ milestones:
   - M0-08 board-валидатор и генерация STATUS работают; CI проверяет board.
   - M0-10 staging/секреты/deploy-каркас готовы; production не затронут.
   - M0-04/M0-05 не оставили незакрытых критических unknown.
+  - 'M0-11: baseline Lava 1.24.0 / Webhooks v3 обновлён; старт CYV-окна — с момента предоставления доступа.'
 - id: M1
   title: Accounts and authentication
   status: planned
@@ -59,9 +60,9 @@ milestones:
   human_gate: true
   goal: Платежи Lava, Payment Ledger, оплаченные периоды, подписки, возвраты/chargeback и reconciliation.
   exit_criteria:
-  - payment intents, invoice adapter, webhook inbox/quarantine, ledger, periods/subscriptions/renewals.
-  - Refund/chargeback и идемпотентность по contractId; неизвестный результат не повторяется слепо.
-  - 'Lava test-mode E2E: invoice, webhook, recurring, ручное продление, failed renewal, reconciliation.'
+  - payment intents, payment adapter, webhook v3 inbox/quarantine, ledger, periods/subscriptions/renewals.
+  - Refund/chargeback и идемпотентность по paymentIntentId/renewal id; неизвестный результат не повторяется слепо.
+  - 'Lava test-mode E2E: payment, webhook v3, recurring, ручное продление, failed renewal, reconciliation.'
   - Staging smoke и приёмка владельца.
 - id: M4
   title: CYV and entitlement
@@ -630,7 +631,7 @@ packages:
   - docs/WORKBOARD.yaml M0-06 split
   - docs/ARCHITECTURE_BASELINE.md §7–§8, §12, §16
   - api CYV.md и api CYV (2).md
-  - публичная документация Lava, Telegram Bot/Login, Resend
+  - публичная документация Lava payment-intents/renewals/subscriptions v2/webhooks v3, Telegram Bot/Login, Resend
   - docs/DECISIONS.md DEC-0007, DEC-0014, DEC-0015, DEC-0017, DEC-0018
   scope_in:
   - публичные endpoints/fields/scopes/limits/unknowns CYV
@@ -657,9 +658,9 @@ packages:
   - Публичный инвентарь docs/EXTERNAL_CONTRACTS.md (CYV/Lava/Telegram/Resend) с источниками и unknowns; живых вызовов и ключей
     нет.
   - 'Review: APPROVE by m0-06a-review-3; PR #15 merged as f6eaf60.'
-  - Lava live spec 1.24.0 divergence from baseline §8.2–8.6/§8.8 recorded; separate decision required before M3.
-  - M0-06B remains the live-access validation package and M0/M1 gate; CYV start date, Lava account/offer, Telegram bot/HTTPS
-    and Resend domain are open.
+  - Lava live spec 1.24.0 divergence from baseline §8.2–8.6/§8.8 recorded; resolved by DEC-0020 and M0-11 baseline alignment.
+  - M0-06B remains the live-access validation package and M0/M1 gate; CYV access will be provided by owner when needed (timer
+    starts then); Lava account/offer, Telegram bot/HTTPS and Resend domain are open.
   risk: публичные документы могут быть неполными или устаревшими; live-неизвестные остаются до M0-06B
   write_scope:
   - docs/EXTERNAL_CONTRACTS.md
@@ -746,8 +747,8 @@ packages:
   write_scope:
   - docs/EXTERNAL_CONTRACTS.md
   critical: true
-  blocked_reason: 'Ожидает тестовые доступы/условия: дата старта CYV, аккаунт/оффер Lava, тестовый бот и HTTPS Telegram, домен/DNS
-    Resend.'
+  blocked_reason: 'Ожидает: владелец предоставит CYV-доступ, когда он реально понадобится (2-месячное окно начнётся с момента
+    предоставления); тестовый аккаунт/оффер Lava; Telegram-бот/HTTPS; домен/DNS Resend.'
   history:
   - from: backlog
     to: blocked
@@ -989,6 +990,74 @@ packages:
   critical: true
   blocked_reason: null
   history: []
+  review:
+    required: true
+    reviewer: null
+    verdict: null
+    base_sha: null
+    head_sha: null
+    approved_sha: null
+    ci_run: null
+- id: M0-11
+  milestone: M0
+  title: Lava 1.24 baseline alignment and access timing
+  type: foundation
+  status: in_progress
+  depends_on:
+  - M0-06A
+  owner: orchestrator
+  goal: Привести baseline/BUILD_VS_BUY к Lava Public API 1.24.0 / Webhooks v3 и зафиксировать старт CYV-окна с момента предоставления
+    доступа.
+  inputs:
+  - DEC-0020, DEC-0021
+  - docs/EXTERNAL_CONTRACTS.md
+  - Lava Public API OpenAPI 3.0.3 v1.24.0
+  - owner chat 2026-12-27
+  scope_in:
+  - baseline §3.3, §4.3, §6.4, §8, §9.2, §9.2.1, §10, §11, §16.3, §17
+  - BUILD_VS_BUY §4.3
+  - docs/EXTERNAL_CONTRACTS.md access timing/gating
+  - M0-06B blocked reason
+  scope_out:
+  - живые вызовы и ключи
+  - adapters
+  - изменение бизнес-правил
+  deliverables:
+  - обновлённые baseline и BUILD_VS_BUY
+  - обновлённый EXTERNAL_CONTRACTS (актуальный контракт/окно CYV)
+  - DEC-0020, DEC-0021
+  acceptance:
+  - Текущая интеграция описана по Lava 1.24.0 / Webhooks v3; legacy явно отделён и не является основой.
+  - Старые contractId/parentContractId/Basic/X-Api-Key/20 attempts не описаны как текущий контракт; бизнес-правила не изменены.
+  - CYV-окно начинается с момента предоставления доступа; M0-06B не имеет фиктивной даты старта.
+  - DEC-0020/0021 записаны; baseline не изменён молча; docs review пройден.
+  tests:
+  - grep по baseline/BUILD_VS_BUY/EXTERNAL_CONTRACTS на stale Lava-термины
+  - pnpm board:validate, status:generate, board:check
+  evidence: []
+  risk: Lava 1.24.0 — публичный снимок; live-поведение остаётся за M0-06B/M3; изменение baseline затрагивает несколько разделов
+  write_scope:
+  - docs/ARCHITECTURE_BASELINE.md
+  - docs/BUILD_VS_BUY.md
+  - docs/EXTERNAL_CONTRACTS.md
+  - docs/DECISIONS.md
+  - docs/WORKBOARD.yaml
+  critical: true
+  blocked_reason: null
+  history:
+  - from: backlog
+    to: ready
+    at: '2026-12-27'
+    by: owner
+    reason: owner directed using current Lava contract and updating baseline
+    ref: owner chat
+  - from: ready
+    to: in_progress
+    at: '2026-12-27'
+    by: orchestrator
+    reason: started baseline alignment
+    ref: M0-11
+  human_gate: false
   review:
     required: true
     reviewer: null
