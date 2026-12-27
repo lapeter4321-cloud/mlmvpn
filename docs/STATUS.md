@@ -15,12 +15,12 @@
 | backlog | 3 |
 | blocked | 1 |
 | ready | 0 |
-| in_progress | 1 |
+| in_progress | 0 |
 | in_review | 0 |
 | changes_requested | 0 |
 | approved | 0 |
 | merged | 0 |
-| done | 18 |
+| done | 19 |
 | Итого | 23 |
 
 ## Пакеты
@@ -46,14 +46,14 @@
 | M1-03 | M1 | Telegram OIDC and explicit account linking | done | M1-02 | APPROVE |
 | M1-04 | M1 | Account deletion, session revocation and identity release | done | M1-01, M1-03, M0-13 | APPROVE |
 | M1-05 | M1 | Rate limiting, auth hardening and local staging smoke | done | M1-02, M1-03, M1-04 | APPROVE |
-| M2-01 | M2 | Referral forest model, history and deletion cleanup | in_progress | M1-04 | — |
+| M2-01 | M2 | Referral forest model, history and deletion cleanup | done | M1-04 | APPROVE |
 | M2-02 | M2 | Referral links and explicit attach/reparent | backlog | M2-01 | — |
 | M2-03 | M2 | Qualification engine and history with funding-fact port | backlog | M2-01 | — |
 | M2-04 | M2 | Qualification recalculation, concurrency/property tests and staging smoke | backlog | M2-02, M2-03, M1-04 | — |
 
 ## В работе (in_progress)
 
-- M2-01 — Referral forest model, history and deletion cleanup (owner: orchestrator; с 2026-12-27)
+- нет
 
 ## На ревью (in_review)
 
@@ -65,4 +65,5 @@
 
 ## Следующие eligible пакеты
 
-- нет
+- M2-02 — Referral links and explicit attach/reparent (backlog; зависимости выполнены)
+- M2-03 — Qualification engine and history with funding-fact port (backlog; зависимости выполнены)
