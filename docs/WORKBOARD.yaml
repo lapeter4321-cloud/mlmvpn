@@ -2,7 +2,7 @@ schema: 1
 project: mlmvpn
 state: active
 updated_at: '2026-12-28'
-current_milestone: M2
+current_milestone: M3
 rules:
 - docs/INDEX.md
 - docs/DEVELOPMENT_SYSTEM.md
@@ -53,7 +53,7 @@ milestones:
   note: Owner accepted M1 on 2026-12-27; M2 activated.
 - id: M2
   title: Referral and qualification
-  status: active
+  status: done
   human_gate: true
   goal: Динамический реферальный лес, история связей, перепривязка без циклов, рекурсивная квалификация и пересчёт.
   exit_criteria:
@@ -62,7 +62,7 @@ milestones:
     корнями (DEC-0012/0013).
   - Конкурентные тесты, property-based тесты леса, отсутствие циклов.
   - Staging smoke и приёмка владельца.
-  note: Owner accepted M2 on 2026-12-28; all 6 M2 packages done; M3 plan proposed. M2 remains active until M3 plan acceptance/transition.
+  note: Owner accepted M2 on 2026-12-28; all M2 packages done; M3 active.
   owner_accepted_at: '2026-12-28'
   owner_accepted_by: owner
   owner_acceptance_ref: 'chat: Принимаю M2'
@@ -70,7 +70,7 @@ milestones:
   plan_acceptance_ref: 'chat: Принимаю план M2'
 - id: M3
   title: Billing and Lava
-  status: planned
+  status: active
   human_gate: true
   goal: Платежи Lava, Payment Ledger, оплаченные периоды, подписки, возвраты/chargeback и reconciliation.
   exit_criteria:
@@ -80,8 +80,10 @@ milestones:
   - Staging smoke и приёмка владельца.
   - 'Удаление аккаунта: автоматическая отмена активной Lava-подписки; начавшийся/использованный период не возвращается, будущий
     не начавшийся — по §4.4.'
-  note: M3 plan proposed; awaiting owner acceptance. M3-07 live Lava E2E is gated by M0-06B (test access/offer + public HTTPS
-    staging).
+  note: M3 plan accepted; M3-01 started. M3-07 live Lava E2E remains gated by M0-06B (test offer/account + public HTTPS).
+  owner_accepted_at: '2026-12-28'
+  owner_accepted_by: owner
+  owner_acceptance_ref: 'chat: принимаю m3'
 - id: M4
   title: CYV and entitlement
   status: planned
@@ -2711,7 +2713,7 @@ packages:
   milestone: M3
   title: Payment Ledger and billing model
   type: feature
-  status: backlog
+  status: in_progress
   depends_on:
   - M2-06
   owner: orchestrator
@@ -2747,7 +2749,19 @@ packages:
   - test/billing/
   critical: true
   blocked_reason: null
-  history: []
+  history:
+  - from: backlog
+    to: ready
+    at: '2026-12-28'
+    by: owner
+    reason: owner accepted M3 plan
+    ref: 'chat: принимаю m3'
+  - from: ready
+    to: in_progress
+    at: '2026-12-28'
+    by: orchestrator
+    reason: started M3-01 Payment Ledger
+    ref: M3 active
   human_gate: false
   review:
     required: true
