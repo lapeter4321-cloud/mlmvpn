@@ -194,7 +194,19 @@ export class BillingRepository {
     paymentIntent: typeof billingPaymentIntents.$inferSelect;
     created: boolean;
   }> {
-    const [created] = await this.database.db
+    return this.database.db.transaction((tx) =>
+      this.createPaymentIntentInTransaction(tx, input),
+    );
+  }
+
+  async createPaymentIntentInTransaction(
+    tx: BillingTransaction,
+    input: CreatePaymentIntentInput,
+  ): Promise<{
+    paymentIntent: typeof billingPaymentIntents.$inferSelect;
+    created: boolean;
+  }> {
+    const [created] = await tx
       .insert(billingPaymentIntents)
       .values({
         accountId: input.accountId,
@@ -214,18 +226,27 @@ export class BillingRepository {
       return { paymentIntent: created, created: true };
     }
 
-    const byKey = await this.findPaymentIntentByIdempotencyKey(
-      input.idempotencyKey,
-    );
+    const [byKey] = await tx
+      .select()
+      .from(billingPaymentIntents)
+      .where(eq(billingPaymentIntents.idempotencyKey, input.idempotencyKey));
     if (byKey) {
       await this.assertPaymentIntentMatches(byKey, input);
       return { paymentIntent: byKey, created: false };
     }
     if (input.providerPaymentIntentId) {
-      const byProvider = await this.findPaymentIntentByProvider(
-        input.provider,
-        input.providerPaymentIntentId,
-      );
+      const [byProvider] = await tx
+        .select()
+        .from(billingPaymentIntents)
+        .where(
+          and(
+            eq(billingPaymentIntents.provider, input.provider),
+            eq(
+              billingPaymentIntents.providerPaymentIntentId,
+              input.providerPaymentIntentId,
+            ),
+          ),
+        );
       if (byProvider) {
         await this.assertPaymentIntentMatches(byProvider, input);
         return { paymentIntent: byProvider, created: false };
@@ -1070,7 +1091,7 @@ export class BillingRepository {
     }
   }
 
-  private async findPaymentIntentByIdempotencyKey(
+  async findPaymentIntentByIdempotencyKey(
     idempotencyKey: string,
   ): Promise<typeof billingPaymentIntents.$inferSelect | undefined> {
     const [row] = await this.database.db

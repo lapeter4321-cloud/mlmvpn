@@ -20,6 +20,14 @@ export const envSchema = z.object({
     .max(60_000)
     .default(10_000),
   LAVA_WEBHOOK_AUTH: z.string().optional(),
+  LAVA_OFFER_ID_ONE_TIME: z.string().trim().min(1).optional(),
+  LAVA_OFFER_ID_RECURRING: z.string().trim().min(1).optional(),
+  LAVA_TARIFF_PRICE_MINOR: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(30_000),
+  LAVA_TARIFF_CURRENCY: z.enum(['RUB', 'USD', 'EUR']).default('RUB'),
   TELEGRAM_BOT_TOKEN: z.string().optional(),
   TELEGRAM_OIDC_CLIENT_ID: z.string().optional(),
   TELEGRAM_OIDC_CLIENT_SECRET: z.string().optional(),

@@ -19,4 +19,8 @@ export const magicLinkCodeSchema = z.strictObject({
   code: z.string().min(1).max(64),
 });
 
+export const billingEmailUpdateSchema = z.strictObject({
+  billingEmail: z.email().nullable(),
+});
+
 export type MagicLinkCodeRequest = z.infer<typeof magicLinkCodeSchema>;

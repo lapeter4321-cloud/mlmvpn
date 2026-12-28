@@ -7,6 +7,7 @@ import {
   HttpStatus,
   Param,
   Post,
+  Put,
   Query,
   Redirect,
   Req,
@@ -24,6 +25,7 @@ import {
 } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import {
+  billingEmailUpdateSchema,
   magicLinkCodeSchema,
   magicLinkConsumeSchema,
   magicLinkRequestSchema,
@@ -31,6 +33,7 @@ import {
   type MagicLinkConsumeRequest,
   type MagicLinkRequest,
 } from './auth.schemas.js';
+import { UsersRepository } from '../users/users.repository.js';
 import type { User } from '../users/user.js';
 import { PendingReferralService } from '../referrals/pending-referral.service.js';
 import { AccountDeletionService } from './account-deletion.service.js';
@@ -192,7 +195,10 @@ export class AuthController {
 @UseGuards(AuthRateLimitGuard)
 @Controller('auth')
 export class MeController {
-  constructor(private readonly accountDeletion: AccountDeletionService) {}
+  constructor(
+    private readonly accountDeletion: AccountDeletionService,
+    private readonly users: UsersRepository,
+  ) {}
 
   @Get('me')
   @Authenticate()
@@ -201,8 +207,24 @@ export class MeController {
     return {
       id: user.id,
       verifiedLoginEmail: user.verifiedLoginEmail,
+      billingEmail: user.billingEmail,
       status: user.status,
     };
+  }
+
+  @Put('me/billing-email')
+  @Authenticate()
+  @Can(UserPolicy, 'readSelf')
+  async updateBillingEmail(
+    @CurrentUser() user: User,
+    @Body({ schema: billingEmailUpdateSchema })
+    body: { billingEmail: string | null },
+  ) {
+    const updated = await this.users.setBillingEmail(
+      user.id,
+      body.billingEmail,
+    );
+    return { billingEmail: updated.billingEmail };
   }
 
   @Delete('account')

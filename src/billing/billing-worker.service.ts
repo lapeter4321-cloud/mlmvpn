@@ -11,6 +11,7 @@ import type { LavaWebhookEnvelope } from './lava-webhook.service.js';
 import { LavaWebhookProcessor, WebhookProcessingIncident } from './lava-webhook-processor.js';
 import { LavaReconciliationService } from './lava-reconciliation.service.js';
 import { IntegrationIncidentService } from './integration-incident.service.js';
+import { PaymentInitiationService } from './payment-initiation.service.js';
 import { webhookEvents } from './schema.js';
 
 type WebhookEvent = typeof webhookEvents.$inferSelect;
@@ -88,6 +89,7 @@ export class BillingWorkerService
     private readonly database: DatabaseService,
     private readonly processor: LavaWebhookProcessor,
     private readonly reconciliation: LavaReconciliationService,
+    private readonly payments: PaymentInitiationService,
     private readonly incidents: IntegrationIncidentService,
   ) {}
 
@@ -123,6 +125,9 @@ export class BillingWorkerService
   }
 
   async runOnce(): Promise<BillingWorkerRunResult> {
+    await this.safeReconcile('stale payment commands', () =>
+      this.payments.recoverStalePaymentCommands(),
+    );
     await this.safeReconcile('unknown payment intents', () =>
       this.reconciliation.reconcileUnknownPaymentIntents(),
     );

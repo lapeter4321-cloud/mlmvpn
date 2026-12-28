@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import process from 'node:process';
 import { randomUUID } from 'node:crypto';
 import { setTimeout } from 'node:timers';
 import { URL, URLSearchParams } from 'node:url';
@@ -34,14 +35,28 @@ class TestFundingFactPort {
 }
 
 const lavaCalls = [];
+const lavaCreateCalls = [];
 let lavaCancelResult = {
   status: 'success',
   data: { subscription: null },
+};
+let lavaCreateResult = {
+  status: 'success',
+  data: {
+    id: 'lava-auth-invoice',
+    status: 'NEW',
+    amountTotal: { currency: 'RUB', amount: 300 },
+    paymentUrl: 'https://pay.lava.test/auth-invoice',
+  },
 };
 const fakeLavaClient = {
   async cancelSubscription(providerSubscriptionId) {
     lavaCalls.push(providerSubscriptionId);
     return lavaCancelResult;
+  },
+  async createInvoice(request) {
+    lavaCreateCalls.push(request);
+    return lavaCreateResult;
   },
 };
 
@@ -91,9 +106,19 @@ describe('M1-02 auth: official Nest authentication/authorization in AppModule', 
     fundingPort.paid.clear();
     fundingPort.failNext = false;
     lavaCalls.length = 0;
+    lavaCreateCalls.length = 0;
     lavaCancelResult = {
       status: 'success',
       data: { subscription: null },
+    };
+    lavaCreateResult = {
+      status: 'success',
+      data: {
+        id: 'lava-auth-invoice',
+        status: 'NEW',
+        amountTotal: { currency: 'RUB', amount: 300 },
+        paymentUrl: 'https://pay.lava.test/auth-invoice',
+      },
     };
   });
 
@@ -110,6 +135,20 @@ describe('M1-02 auth: official Nest authentication/authorization in AppModule', 
 
   function post(path, jar, body, headers = {}) {
     let req = request(server).post(path).send(body);
+    if (jar.header()) {
+      req = req.set('Cookie', jar.header());
+    }
+    if (headers['Sec-Fetch-Site'] === undefined && headers.Origin === undefined) {
+      req = req.set('Sec-Fetch-Site', 'same-origin');
+    }
+    for (const [name, value] of Object.entries(headers)) {
+      req = req.set(name, value);
+    }
+    return req.then((response) => jar.collect(response));
+  }
+
+  function put(path, jar, body, headers = {}) {
+    let req = request(server).put(path).send(body);
     if (jar.header()) {
       req = req.set('Cookie', jar.header());
     }
@@ -446,6 +485,141 @@ describe('M1-02 auth: official Nest authentication/authorization in AppModule', 
     );
     const response = await get('/auth/me', jar);
     expect(response.status).toBe(401);
+  });
+
+  test('billing email is settable and payment initiation returns the Lava checkout URL', async () => {
+    const previous = {
+      one: process.env.LAVA_OFFER_ID_ONE_TIME,
+      recurring: process.env.LAVA_OFFER_ID_RECURRING,
+    };
+    process.env.LAVA_OFFER_ID_ONE_TIME = 'offer-api-one-time';
+    process.env.LAVA_OFFER_ID_RECURRING = 'offer-api-recurring';
+    try {
+      const jar = new CookieJar();
+      await loginWithMagicLink(jar, 'billing-payment@example.test');
+      let profile = await me(jar);
+      expect(profile.billingEmail).toBeNull();
+      const updated = await put('/auth/me/billing-email', jar, {
+        billingEmail: 'billing-payment@example.test',
+      });
+      expect(updated.status).toBe(200);
+      expect(updated.body).toEqual({
+        billingEmail: 'billing-payment@example.test',
+      });
+      profile = await me(jar);
+      expect(profile.billingEmail).toBe('billing-payment@example.test');
+
+      const payment = await post(
+        '/billing/payments',
+        jar,
+        { variant: 'one_time' },
+        { 'Idempotency-Key': 'auth-payment-1' },
+      );
+      expect(payment.status).toBe(201);
+      expect(payment.body).toMatchObject({
+        status: 'pending',
+        paymentUrl: 'https://pay.lava.test/auth-invoice',
+        replayed: false,
+      });
+      expect(lavaCreateCalls).toHaveLength(1);
+      expect(lavaCreateCalls[0]).toMatchObject({
+        email: 'billing-payment@example.test',
+        offerId: 'offer-api-one-time',
+        periodicity: 'ONE_TIME',
+      });
+      const replay = await post(
+        '/billing/payments',
+        jar,
+        { variant: 'one_time' },
+        { 'Idempotency-Key': 'auth-payment-1' },
+      );
+      expect(replay.status).toBe(200);
+      expect(replay.body.replayed).toBe(true);
+      expect(lavaCreateCalls).toHaveLength(1);
+
+      lavaCreateResult = {
+        status: 'success',
+        data: {
+          id: 'lava-auth-invoice-2',
+          status: 'NEW',
+          amountTotal: { currency: 'RUB', amount: 300 },
+          paymentUrl: 'https://pay.lava.test/auth-invoice-2',
+        },
+      };
+      const recurring = await post(
+        '/billing/payments',
+        jar,
+        { variant: 'recurring' },
+        { 'Idempotency-Key': 'auth-payment-2' },
+      );
+      expect(recurring.status).toBe(201);
+      expect(lavaCreateCalls[1]).toMatchObject({
+        offerId: 'offer-api-recurring',
+        periodicity: 'MONTHLY',
+      });
+
+      lavaCreateResult = {
+        status: 'unknown',
+        error: {
+          kind: 'network',
+          message: 'timeout',
+          code: null,
+          httpStatus: null,
+          details: null,
+          retryAfterSeconds: null,
+        },
+      };
+      const unknown = await post(
+        '/billing/payments',
+        jar,
+        { variant: 'one_time' },
+        { 'Idempotency-Key': 'auth-payment-unknown' },
+      );
+      expect(unknown.status).toBe(202);
+      expect(unknown.body).toMatchObject({
+        status: 'unknown',
+        paymentUrl: null,
+      });
+
+      lavaCreateResult = {
+        status: 'rejected',
+        error: {
+          kind: 'validation',
+          message: 'invalid offer',
+          code: null,
+          httpStatus: 400,
+          details: null,
+          retryAfterSeconds: null,
+        },
+      };
+      const rejected = await post(
+        '/billing/payments',
+        jar,
+        { variant: 'one_time' },
+        { 'Idempotency-Key': 'auth-payment-rejected' },
+      );
+      expect(rejected.status).toBe(422);
+      expect(rejected.body).toMatchObject({
+        status: 'failed',
+        paymentUrl: null,
+      });
+
+      const missingKey = await post('/billing/payments', jar, {
+        variant: 'one_time',
+      });
+      expect(missingKey.status).toBe(400);
+    } finally {
+      if (previous.one === undefined) {
+        delete process.env.LAVA_OFFER_ID_ONE_TIME;
+      } else {
+        process.env.LAVA_OFFER_ID_ONE_TIME = previous.one;
+      }
+      if (previous.recurring === undefined) {
+        delete process.env.LAVA_OFFER_ID_RECURRING;
+      } else {
+        process.env.LAVA_OFFER_ID_RECURRING = previous.recurring;
+      }
+    }
   });
 
   test('account deletion requires an active session', async () => {
