@@ -62,8 +62,7 @@ milestones:
     корнями (DEC-0012/0013).
   - Конкурентные тесты, property-based тесты леса, отсутствие циклов.
   - Staging smoke и приёмка владельца.
-  note: M2-04 done. M2-05 (new-account registration via referral token) remains before M2 close; backfill and M3 real funding
-    port are follow-ups.
+  note: All M2 packages done. M2 awaits owner acceptance; M3 real funding port and Q backfill are follow-ups outside M2.
   owner_accepted_at: '2026-12-27'
   owner_accepted_by: owner
   owner_acceptance_ref: 'chat: Принимаю план M2'
@@ -2450,7 +2449,7 @@ packages:
   milestone: M2
   title: New-account registration through referral token
   type: feature
-  status: in_progress
+  status: done
   depends_on:
   - M1-02
   - M1-03
@@ -2483,7 +2482,20 @@ packages:
   - e2e registration through token
   - existing-account no-auto-link
   - invalid/deleted token
-  evidence: []
+  evidence:
+  - Magic-link request binds referral token to random browser handle in HttpOnly same-site cookie (__Host- in production,
+    15m); pending row key magic:<handle>, not email. Third-party email injection impossible; regression test covers it.
+  - Magic-link link/code resolveUser attaches only when it creates a new account; existing accounts clear pending and never
+    auto-reparent. Token revalidated at consume; invalid/deleted inviter leaves new account root; pending cleared.
+  - Telegram OIDC registration carries token via server-generated state and AsyncLocalStorage; OidcAccountLinker attaches
+    only when Telegram identity is absent and account is new; existing identity clears pending without changing parent.
+  - pending_referrals migration 0007; TTL 15m; OIDC and magic-link keys; no email stored for magic-link pending; cleanup/prune
+    on later writes.
+  - 'Tests: 201/201 full; 56/56 auth; new magic link/code/OIDC registration, existing no-auto, invalid/deleted inviter revalidation,
+    attacker injection regression, no-token clear. CI 52229742039; review APPROVE after fix; PR #70 merged bbf71e8.'
+  - 'Residual: user creation + inviter attach are not atomic (crash/DB error between them loses attribution); a later magic-link
+    request without token clears pending (frontend must preserve token); expired rows pruned lazily; stale schema comment
+    mentions email prefix; some low test gaps; cleanup after sign-in may turn a successful sign-in into 500 on DB failure.'
   risk: Нужно провести token через auth-поток (magic link/OIDC) до установления личности; нельзя автоматически привязывать
     существующий аккаунт.
   write_scope:
@@ -2507,12 +2519,54 @@ packages:
     by: orchestrator
     reason: started M2-05 registration through referral token
     ref: M2 active
+  - from: in_progress
+    to: in_review
+    at: '2026-12-28'
+    by: orchestrator
+    reason: registration token flow and tests ready
+    ref: 18cd3fa
+  - from: in_review
+    to: changes_requested
+    at: '2026-12-28'
+    by: m2-05-review-2
+    reason: email-keyed pending could be injected by third party; fix required
+    ref: 18cd3fa7b93073a7da02cef01c4298d74bdbbcc7
+  - from: changes_requested
+    to: in_progress
+    at: '2026-12-28'
+    by: orchestrator
+    reason: fixing referral binding and regression test
+    ref: 5da5547
+  - from: in_progress
+    to: in_review
+    at: '2026-12-28'
+    by: orchestrator
+    reason: bound magic-link token to browser handle via HttpOnly cookie; regression test; OIDC array guard
+    ref: 5da5547
+  - from: in_review
+    to: approved
+    at: '2026-12-28'
+    by: m2-05-review-2
+    reason: APPROVE; High closed
+    ref: 5da5547242c0880eb864f45618cb83b4ff628056
+  - from: approved
+    to: merged
+    at: '2026-12-28'
+    by: orchestrator
+    reason: 'PR #70 merged'
+    ref: bbf71e815c1af6f7ff3b2ed690bf3c8139d1c788
+  - from: merged
+    to: done
+    at: '2026-12-28'
+    by: orchestrator
+    reason: M2-05 registration through referral token closed
+    ref: bbf71e815c1af6f7ff3b2ed690bf3c8139d1c788
   human_gate: false
   review:
     required: true
-    reviewer: null
-    verdict: null
-    base_sha: null
-    head_sha: null
-    approved_sha: null
-    ci_run: null
+    reviewer: m2-05-review-2
+    verdict: APPROVE
+    base_sha: 8dc3c3cc13832cd2183340f99afa51d283276015
+    head_sha: 5da5547242c0880eb864f45618cb83b4ff628056
+    approved_sha: 5da5547242c0880eb864f45618cb83b4ff628056
+    ci_run: GitHub Actions run 52229742039 (verify/integration/compose success) on 5da5547

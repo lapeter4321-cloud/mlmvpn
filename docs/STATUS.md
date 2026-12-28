@@ -15,12 +15,12 @@
 | backlog | 0 |
 | blocked | 1 |
 | ready | 0 |
-| in_progress | 1 |
+| in_progress | 0 |
 | in_review | 0 |
 | changes_requested | 0 |
 | approved | 0 |
 | merged | 0 |
-| done | 22 |
+| done | 23 |
 | Итого | 24 |
 
 ## Пакеты
@@ -50,11 +50,11 @@
 | M2-02 | M2 | Referral links and explicit attach/reparent | done | M2-01 | APPROVE |
 | M2-03 | M2 | Qualification engine and history with funding-fact port | done | M2-01 | APPROVE |
 | M2-04 | M2 | Qualification recalculation, concurrency/property tests and staging smoke | done | M2-02, M2-03, M1-04 | APPROVE |
-| M2-05 | M2 | New-account registration through referral token | in_progress | M1-02, M1-03, M2-02 | — |
+| M2-05 | M2 | New-account registration through referral token | done | M1-02, M1-03, M2-02 | APPROVE |
 
 ## В работе (in_progress)
 
-- M2-05 — New-account registration through referral token (owner: orchestrator; с 2026-12-28)
+- нет
 
 ## На ревью (in_review)
 
