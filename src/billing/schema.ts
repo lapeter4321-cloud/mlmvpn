@@ -91,6 +91,8 @@ export const billingSubscriptions = pgTable(
       .notNull()
       .default('active'),
     accessEndsAt: timestamp('access_ends_at', { withTimezone: true }),
+    nextChargeAt: timestamp('next_charge_at', { withTimezone: true }),
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -327,6 +329,11 @@ export const webhookEvents = pgTable(
       .notNull()
       .defaultNow(),
     processedAt: timestamp('processed_at', { withTimezone: true }),
+    processingAttempts: integer('processing_attempts').notNull().default(0),
+    lastProcessingError: text('last_processing_error'),
+    nextProcessingAt: timestamp('next_processing_at', {
+      withTimezone: true,
+    }),
   },
   (table) => [
     uniqueIndex('webhook_events_provider_event_uq').on(
@@ -336,6 +343,11 @@ export const webhookEvents = pgTable(
     index('webhook_events_status_received_idx').on(
       table.status,
       table.receivedAt,
+    ),
+    index('webhook_events_processing_idx').on(
+      table.status,
+      table.processedAt,
+      table.nextProcessingAt,
     ),
     check(
       'webhook_events_status_check',
@@ -375,6 +387,7 @@ export const integrationIncidents = pgTable(
       .default('open'),
     reason: text('reason').notNull(),
     details: jsonb('details'),
+    resolutionNote: text('resolution_note'),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -392,6 +405,69 @@ export const integrationIncidents = pgTable(
     check(
       'integration_incidents_status_check',
       sql`${table.status} in ('open', 'resolved')`,
+    ),
+  ],
+);
+
+/**
+ * Durable backoff/attempt state for reconciliation tasks. A task is keyed by
+ * a domain entity or incident id; blocked tasks are never retried blindly and
+ * remain visible through their integration incident.
+ */
+export const reconciliationTasks = pgTable(
+  'reconciliation_tasks',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    taskType: text('task_type').notNull(),
+    entityId: uuid('entity_id').notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    blocked: boolean('blocked').notNull().default(false),
+    nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }),
+    lastError: text('last_error'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex('reconciliation_tasks_entity_uq').on(
+      table.taskType,
+      table.entityId,
+    ),
+    index('reconciliation_tasks_due_idx').on(
+      table.taskType,
+      table.blocked,
+      table.nextAttemptAt,
+    ),
+    check(
+      'reconciliation_tasks_attempts_nonnegative',
+      sql`${table.attempts} >= 0`,
+    ),
+  ],
+);
+
+export const integrationIncidentHistory = pgTable(
+  'integration_incident_history',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    incidentId: uuid('incident_id')
+      .notNull()
+      .references(() => integrationIncidents.id, { onDelete: 'restrict' }),
+    action: text('action', {
+      enum: ['opened', 'reopened', 'resolved', 'note', 'recurrence'],
+    }).notNull(),
+    note: text('note'),
+    details: jsonb('details'),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index('integration_incident_history_incident_idx').on(
+      table.incidentId,
+      table.createdAt,
     ),
   ],
 );

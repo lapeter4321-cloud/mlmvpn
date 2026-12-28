@@ -9,6 +9,7 @@ import type {
   LavaCreateInvoiceRequest,
   LavaError,
   LavaMoney,
+  LavaPage,
   LavaPaymentIntent,
   LavaPaymentIntentStatus,
   LavaPaymentIntentType,
@@ -192,15 +193,40 @@ function normalizePaymentIntent(value: unknown): LavaPaymentIntent | null {
   if (!id) {
     return null;
   }
+  const buyer = isRecord(value.buyer) ? value.buyer : null;
+  const product = isRecord(value.product) ? value.product : null;
+  const offer =
+    product && isRecord(product.offer) ? product.offer : null;
   return {
     id,
     type: normalizePaymentIntentType(value.type),
     status: normalizePaymentIntentStatus(value.status),
     subscriptionId: asString(value.subscriptionId),
     amount: normalizeMoney(value.amount),
+    buyerEmail: buyer ? asString(buyer.email) : null,
+    productOfferId: offer ? asString(offer.id) : null,
+    productType: product ? asString(product.type) : null,
     createdAt: asString(value.createdAt),
     processedAt: asString(value.processedAt),
   };
+}
+
+function normalizePage<T>(
+  value: unknown,
+  normalize: (item: unknown) => T | null,
+): LavaPage<T> | null {
+  if (!isRecord(value) || !Array.isArray(value.data)) {
+    return null;
+  }
+  const data: T[] = [];
+  for (const item of value.data) {
+    const normalized = normalize(item);
+    if (!normalized) {
+      return null;
+    }
+    data.push(normalized);
+  }
+  return { data, hasMore: value.hasMore === true };
 }
 
 function normalizeRenewalAttempts(value: unknown): LavaRenewalAttempts | null {
@@ -352,10 +378,55 @@ export class LavaClient {
     );
   }
 
+  async searchPaymentIntents(
+    query: string,
+    startingAfter?: string,
+  ): Promise<LavaCallResult<LavaPage<LavaPaymentIntent>>> {
+    const search = query.trim();
+    if (!search) {
+      return {
+        status: 'rejected',
+        error: this.invalidRequestError(
+          'Payment intent search query is required',
+        ),
+      };
+    }
+    const params = new URLSearchParams();
+    params.set('query', search);
+    params.set('limit', '50');
+    if (startingAfter) {
+      params.set('startingAfter', startingAfter);
+    }
+    return this.getRead(
+      `/api/v1/payment-intents/search?${params.toString()}`,
+      (value) => normalizePage(value, normalizePaymentIntent),
+    );
+  }
+
   async getRenewal(id: string): Promise<LavaCallResult<LavaRenewal>> {
     return this.getRead(
       `/api/v1/renewals/${encodeURIComponent(id)}`,
       normalizeRenewal,
+    );
+  }
+
+  async listRenewals(
+    options: {
+      subscriptionId?: string;
+      limit?: number;
+    } = {},
+  ): Promise<LavaCallResult<LavaPage<LavaRenewal>>> {
+    const params = new URLSearchParams();
+    if (options.subscriptionId) {
+      params.set('subscriptionId', options.subscriptionId);
+    }
+    params.set(
+      'limit',
+      String(Math.max(1, Math.min(options.limit ?? 50, 100))),
+    );
+    return this.getRead(
+      `/api/v1/renewals?${params.toString()}`,
+      (value) => normalizePage(value, normalizeRenewal),
     );
   }
 

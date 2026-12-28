@@ -132,8 +132,16 @@ export interface LavaPaymentIntent {
   status: LavaPaymentIntentStatus;
   subscriptionId: string | null;
   amount: LavaMoney | null;
+  buyerEmail: string | null;
+  productOfferId: string | null;
+  productType: string | null;
   createdAt: string | null;
   processedAt: string | null;
+}
+
+export interface LavaPage<T> {
+  data: T[];
+  hasMore: boolean;
 }
 
 export interface LavaRenewalAttempts {

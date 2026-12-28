@@ -32,6 +32,27 @@ export class LavaSubscriptionCancellationService {
     const subscriptions =
       await this.billing.findActiveLavaSubscriptions(accountId);
     const outcomes: SubscriptionCancellationOutcome[] = [];
+    const futurePeriods = await this.billing.findFutureActivePaidPeriods(
+      accountId,
+      new Date(),
+    );
+    for (const period of futurePeriods) {
+      await this.incidents.record({
+        provider: 'lava',
+        type: 'future_period_refund',
+        dedupeKey: `lava:future-period-refund:${period.id}`,
+        accountId,
+        reason: 'full_refund_before_period_start',
+        details: {
+          periodId: period.id,
+          paymentId: period.paymentId,
+          renewalId: period.renewalId,
+          startAt: period.startAt.toISOString(),
+          endAt: period.endAt.toISOString(),
+        },
+      });
+    }
+
     for (const subscription of subscriptions) {
       let result;
       try {

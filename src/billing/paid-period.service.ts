@@ -20,6 +20,8 @@ export interface ManualSubscriptionInput {
   offerId?: string | null;
   status?: 'active' | 'cancelled' | 'failed' | 'expired' | 'unknown';
   accessEndsAt?: Date | null;
+  nextChargeAt?: Date | null;
+  cancelledAt?: Date | null;
 }
 
 export interface ConfirmManualPaymentInput {
@@ -92,6 +94,9 @@ export class PaidPeriodService {
     }
     const result = await this.database.db.transaction(async (tx) => {
       await this.billing.lockPaidPeriodsInTransaction(tx, input.accountId);
+      if (!(await this.billing.isAccountActiveInTransaction(tx, input.accountId))) {
+        throw new ConflictException('Account is not active');
+      }
 
       const intent =
         await this.billing.findPaymentIntentByIdInTransaction(
@@ -132,6 +137,12 @@ export class PaidPeriodService {
               : {}),
             ...(input.subscription.accessEndsAt !== undefined
               ? { accessEndsAt: input.subscription.accessEndsAt }
+              : {}),
+            ...(input.subscription.nextChargeAt !== undefined
+              ? { nextChargeAt: input.subscription.nextChargeAt }
+              : {}),
+            ...(input.subscription.cancelledAt !== undefined
+              ? { cancelledAt: input.subscription.cancelledAt }
               : {}),
           });
         subscriptionId = subscription.id;
@@ -219,6 +230,9 @@ export class PaidPeriodService {
 
     const result = await this.database.db.transaction(async (tx) => {
       await this.billing.lockPaidPeriodsInTransaction(tx, input.accountId);
+      if (!(await this.billing.isAccountActiveInTransaction(tx, input.accountId))) {
+        throw new ConflictException('Account is not active');
+      }
 
       const subscription =
         await this.billing.findSubscriptionByIdInTransaction(
