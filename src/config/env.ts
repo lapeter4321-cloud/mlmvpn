@@ -20,8 +20,16 @@ export const envSchema = z.object({
     .max(60_000)
     .default(10_000),
   LAVA_WEBHOOK_AUTH: z.string().optional(),
-  LAVA_OFFER_ID_ONE_TIME: z.string().trim().min(1).optional(),
-  LAVA_OFFER_ID_RECURRING: z.string().trim().min(1).optional(),
+  LAVA_OFFER_ID_ONE_TIME: z.preprocess(
+    (value) =>
+      typeof value === 'string' && value.trim() === '' ? undefined : value,
+    z.string().trim().min(1).optional(),
+  ),
+  LAVA_OFFER_ID_RECURRING: z.preprocess(
+    (value) =>
+      typeof value === 'string' && value.trim() === '' ? undefined : value,
+    z.string().trim().min(1).optional(),
+  ),
   LAVA_TARIFF_PRICE_MINOR: z.coerce
     .number()
     .int()

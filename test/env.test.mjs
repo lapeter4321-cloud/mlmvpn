@@ -36,6 +36,18 @@ describe('loadEnv', () => {
     expect(() => loadEnv({ ...validEnv, AUTH_SECRET: 'too-short' })).toThrow(/AUTH_SECRET/);
   });
 
+  test('blank Lava offer ids are treated as unset', () => {
+    const env = loadEnv({
+      ...validEnv,
+      LAVA_OFFER_ID_ONE_TIME: '',
+      LAVA_OFFER_ID_RECURRING: '   ',
+    });
+    expect(env.LAVA_OFFER_ID_ONE_TIME).toBeUndefined();
+    expect(env.LAVA_OFFER_ID_RECURRING).toBeUndefined();
+    expect(env.LAVA_TARIFF_PRICE_MINOR).toBe(30000);
+    expect(env.LAVA_TARIFF_CURRENCY).toBe('RUB');
+  });
+
   test('rejects an invalid Valkey URL', () => {
     expect(() => loadEnv({ ...validEnv, VALKEY_URL: 'not-a-url' })).toThrow(/VALKEY_URL/);
   });

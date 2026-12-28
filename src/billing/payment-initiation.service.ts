@@ -335,6 +335,12 @@ export class PaymentInitiationService {
         status: commandStatus,
         ...commandPatch,
       });
+      // A concurrent stale-command recovery may already have moved the
+      // command to unknown. Only apply the intent transition when the guarded
+      // pending -> terminal update actually won.
+      if (next.status !== commandStatus) {
+        return next;
+      }
       if (commandStatus === 'succeeded') {
         await this.billing.updatePaymentIntentInTransaction(tx, intent.id, {
           ...intentPatch,
@@ -348,6 +354,13 @@ export class PaymentInitiationService {
       }
       return next;
     });
+    if (updated.status !== commandStatus) {
+      const intentAfter = await this.billing.findPaymentIntentById(intent.id);
+      if (!intentAfter) {
+        throw new Error('Payment intent disappeared');
+      }
+      return this.resultFor(intentAfter, updated, false);
+    }
     if (commandStatus === 'unknown') {
       await this.incidents.record({
         provider: 'lava',

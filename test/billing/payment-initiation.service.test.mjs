@@ -228,6 +228,30 @@ describe('payment initiation — M3-09', () => {
     expect(intents.rows[0].count).toBe(0);
   });
 
+  test('missing offer configuration is a 503 and creates no intent or command', async () => {
+    const user = await paidUser('initiate-no-offer@example.test');
+    const previous = process.env.LAVA_OFFER_ID_ONE_TIME;
+    delete process.env.LAVA_OFFER_ID_ONE_TIME;
+    try {
+      await expect(
+        service.createPayment(user.id, 'one_time', 'key-no-offer'),
+      ).rejects.toThrow(/offer ID/);
+      expect(fakeLava.calls).toHaveLength(0);
+      const rows = await dbService.pool.query(
+        `SELECT
+           (SELECT count(*)::int FROM billing_payment_intents) AS intents,
+           (SELECT count(*)::int FROM billing_payment_commands) AS commands`,
+      );
+      expect(rows.rows[0]).toEqual({ intents: 0, commands: 0 });
+    } finally {
+      if (previous === undefined) {
+        delete process.env.LAVA_OFFER_ID_ONE_TIME;
+      } else {
+        process.env.LAVA_OFFER_ID_ONE_TIME = previous;
+      }
+    }
+  });
+
   test('provider rejection fails the command and replay does not call Lava again', async () => {
     const user = await paidUser('initiate-rejected@example.test');
     fakeLava.setResult({
