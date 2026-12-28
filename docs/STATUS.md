@@ -6,7 +6,7 @@
 - Проект: mlmvpn
 - Состояние: active
 - Текущий milestone: M3 — Billing and Lava (active)
-- Пакетов: 32
+- Пакетов: 33
 
 ## Сводка по статусам
 
@@ -15,13 +15,13 @@
 | backlog | 1 |
 | blocked | 1 |
 | ready | 0 |
-| in_progress | 0 |
+| in_progress | 1 |
 | in_review | 0 |
 | changes_requested | 0 |
 | approved | 0 |
 | merged | 0 |
 | done | 30 |
-| Итого | 32 |
+| Итого | 33 |
 
 ## Пакеты
 
@@ -59,10 +59,11 @@
 | M3-05 | M3 | Refunds, chargebacks, real FundingFactPort and deletion cancellation | done | M3-04, M2-04, M2-06, M1-04, M0-13 | APPROVE |
 | M3-06 | M3 | Reconciliation and integration incidents | done | M3-05 | APPROVE |
 | M3-07 | M3 | Lava test-mode E2E and public HTTPS staging | backlog | M3-06, M0-06B | — |
+| M3-08 | M3 | M3 exit: lifecycle financial events and missed-webhook reconciliation | in_progress | M3-06 | — |
 
 ## В работе (in_progress)
 
-- нет
+- M3-08 — M3 exit: lifecycle financial events and missed-webhook reconciliation (owner: orchestrator; с 2026-12-28)
 
 ## На ревью (in_review)
 
