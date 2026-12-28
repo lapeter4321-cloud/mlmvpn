@@ -80,7 +80,8 @@ milestones:
   - Staging smoke и приёмка владельца.
   - 'Удаление аккаунта: автоматическая отмена активной Lava-подписки; начавшийся/использованный период не возвращается, будущий
     не начавшийся — по §4.4.'
-  note: M3 active. M3-01 done; M3-02 Lava adapter in progress. M3-07 live Lava E2E remains gated by M0-06B.
+  note: M3 active. M3-01 and M3-02 done; M3-03 next. M3-07 live Lava E2E remains gated by M0-06B (test offer/account + public
+    HTTPS).
   owner_accepted_at: '2026-12-28'
   owner_accepted_by: owner
   owner_acceptance_ref: 'chat: принимаю m3'
@@ -2831,7 +2832,7 @@ packages:
   milestone: M3
   title: Lava API v1.24/v3 adapter and invoice/payment creation
   type: feature
-  status: in_progress
+  status: done
   depends_on:
   - M3-01
   - M0-06A
@@ -2858,7 +2859,23 @@ packages:
   tests:
   - mock Lava contract tests
   - error/timeout tests
-  evidence: []
+  evidence:
+  - 'Lava Public API 1.24.0 adapter using downloaded official OpenAPI: X-Api-Key; POST /api/v3/invoice; GET /api/v1/payment-intents/{id};
+    GET /api/v1/renewals/{id}; GET /api/v2/subscriptions/{id}; DELETE /api/v2/subscriptions/{id}.'
+  - Create result is InvoicePaymentParamsResponse (id, contract status, amountTotal {currency,amount}, nullable paymentUrl);
+    payment intent amount is an object {currency,total,fee,net,feePayer}; renewal has RETRYING/etc status and attempts {count,max,nextAttemptAt};
+    subscription exposes ACTIVE+CANCELLED state (cancelledAt/accessEndsAt/nextChargeAt/terminatedAt); clientUtm object.
+  - 'No blind retries: POST invoice and DELETE cancel are single-attempt; timeout/network/5xx/3xx/malformed 2xx yield unknown.
+    GET reads retry 429/5xx/network with bounded attempts and Retry-After seconds/date (capped), then return unknown on exhaustion.'
+  - 'Normalized errors: validation/unauthorized/forbidden/not_found/conflict/rate_limited/unavailable/network/invalid_response;
+    ErrorResponse error/details preserved; no secrets logged; missing key is configuration rejection without HTTP call.'
+  - 'Env: LAVA_API_BASE_URL default https://gate.lava.top, LAVA_API_TIMEOUT_MS default 10000; .env.example placeholders updated;
+    key not committed/logged.'
+  - 'Tests: Lava 20/20 with local mock (201/204, nested amounts, RETRYING attempts, ACTIVE+cancelledAt, 429/3xx, Retry-After,
+    DELETE 5xx/timeout, config); full 234/234; CI 52298756235; review APPROVE after fixes; PR #80 merged 84004b8.'
+  - 'Residuals: live Lava calls and field nullability remain M3-07; list/search/products for unknown reconciliation remain
+    M3-06; LavaModule not yet wired into billing/AppModule (M3-04); full-schema fixtures omit fields not consumed; attempts.data
+    expansion not supported.'
   risk: Живой Lava contract не проверен из-за M0-06B; mock не заменяет live acceptance.
   write_scope:
   - src/billing/
@@ -2880,15 +2897,57 @@ packages:
     by: orchestrator
     reason: M3-01 done; starting Lava adapter
     ref: M3 active
+  - from: in_progress
+    to: in_review
+    at: '2026-12-28'
+    by: orchestrator
+    reason: Lava adapter implementation ready
+    ref: e790339
+  - from: in_review
+    to: changes_requested
+    at: '2026-12-28'
+    by: m3-02-review
+    reason: response normalization did not match Lava 1.24 schemas
+    ref: e790339
+  - from: changes_requested
+    to: in_progress
+    at: '2026-12-28'
+    by: orchestrator
+    reason: aligned create/payment-intent/renewal/subscription DTOs and tests with downloaded 1.24.0 OpenAPI
+    ref: 4b3b36b
+  - from: in_progress
+    to: in_review
+    at: '2026-12-28'
+    by: orchestrator
+    reason: contract-faithful fixes ready
+    ref: 4b3b36b
+  - from: in_review
+    to: approved
+    at: '2026-12-28'
+    by: m3-02-review2
+    reason: APPROVE
+    ref: 4b3b36b
+  - from: approved
+    to: merged
+    at: '2026-12-28'
+    by: orchestrator
+    reason: 'PR #80 merged'
+    ref: 84004b838faab8ae70d85c89b149c76daa8e665d
+  - from: merged
+    to: done
+    at: '2026-12-28'
+    by: orchestrator
+    reason: M3-02 closed
+    ref: 84004b838faab8ae70d85c89b149c76daa8e665d
   human_gate: false
   review:
     required: true
-    reviewer: null
-    verdict: null
-    base_sha: null
-    head_sha: null
-    approved_sha: null
-    ci_run: null
+    reviewer: m3-02-review2
+    verdict: APPROVE
+    base_sha: ba29fe0e301f4a5be173578767808c03766888ea
+    head_sha: 4b3b36ba4cce2b9f96ab9d8f705c7969620eca11
+    approved_sha: 4b3b36ba4cce2b9f96ab9d8f705c7969620eca11
+    ci_run: GitHub Actions run 52298756235 (verify/integration/compose success) on 4b3b36b
 - id: M3-03
   milestone: M3
   title: Lava webhook v3 inbox, signature and quarantine
