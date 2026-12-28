@@ -80,9 +80,8 @@ milestones:
   - Staging smoke и приёмка владельца.
   - 'Удаление аккаунта: автоматическая отмена активной Lava-подписки; начавшийся/использованный период не возвращается, будущий
     не начавшийся — по §4.4.'
-  note: 'M3 active. M3-01..M3-05 done; M3-06 reconciliation/worker next. Open before M3 exit: periodic Q recalculation at
-    natural paid-period expiry, future unstarted period refund/handling on deletion, successful cancellation persistence/confirmation,
-    and end-to-end inbox-to-business wiring. M3-07 live Lava remains gated by M0-06B.'
+  note: M3 active. M3-01..M3-05 done; M3-06 webhook/reconciliation/subscription-expiration worker and incident workflow in
+    progress. M3-07 live Lava remains gated by M0-06B.
   owner_accepted_at: '2026-12-28'
   owner_accepted_by: owner
   owner_acceptance_ref: 'chat: принимаю m3'
@@ -3323,7 +3322,7 @@ packages:
   milestone: M3
   title: Reconciliation and integration incidents
   type: ops
-  status: backlog
+  status: in_progress
   depends_on:
   - M3-05
   owner: orchestrator
@@ -3357,9 +3356,26 @@ packages:
   - src/reliability/
   - test/billing/
   - scripts/
+  - drizzle/
+  - src/worker/
+  - src/referrals/
+  - test/auth/
   critical: true
   blocked_reason: null
-  history: []
+  history:
+  - from: backlog
+    to: ready
+    at: '2026-12-28'
+    by: owner
+    reason: M3 plan accepted; M3-05 done
+    ref: 'chat: принимаю m3'
+  - from: ready
+    to: in_progress
+    at: '2026-12-28'
+    by: orchestrator
+    reason: Starting reconciliation/webhook worker and incident workflow. Scope corrected with drizzle/, src/worker/, src/referrals/
+      and test/auth/ for the worker, migration fields, qualification expiry sweep and deletion-cancellation confirmation.
+    ref: M3-05 done
   human_gate: false
   review:
     required: true
