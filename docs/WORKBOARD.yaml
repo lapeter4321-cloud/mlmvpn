@@ -80,10 +80,9 @@ milestones:
   - Staging smoke и приёмка владельца.
   - 'Удаление аккаунта: автоматическая отмена активной Lava-подписки; начавшийся/использованный период не возвращается, будущий
     не начавшийся — по §4.4.'
-  note: 'M3 code packages M3-01..M3-06, M3-08, M3-09 done. M3-07 live Lava E2E remains blocked by M0-06B and still needs the
-    two Lava offer IDs, LAVA_WEBHOOK_AUTH and public HTTPS. M3 exit still requires: live E2E, chargeback.confirmed caller,
-    renewal refund/chargeback correlation, future_period_refund provider workflow, and confirmation of Lava MONTHLY semantics
-    for the approved 30-day recurring period.'
+  note: M3 code packages M3-01..M3-06, M3-08, M3-09 done; M3-11 hardening/preflight in progress. M3-10 automatic refund/chargeback
+    closure is blocked until Lava exposes confirmed-chargeback and refund events/API (no operators; all automatic). M3-07
+    live remains blocked by M0-06B and still needs two offer IDs, LAVA_WEBHOOK_AUTH and public HTTPS.
   owner_accepted_at: '2026-12-28'
   owner_accepted_by: owner
   owner_acceptance_ref: 'chat: принимаю m3'
@@ -3788,3 +3787,135 @@ packages:
     approved_sha: cd1aa1549751f4690ee91f166a8e469dbd9f4f30
     ci_run: GitHub Actions run 52358026082 (verify/integration/compose success) on cd1aa15; re-review confirmed env 7/7, payment-initiation
       9/9, auth 34/34, typecheck/lint/migration:check
+- id: M3-10
+  milestone: M3
+  title: Automatic refund/chargeback closure
+  type: feature
+  status: blocked
+  depends_on:
+  - M3-07
+  owner: orchestrator
+  goal: Automatically initiate future-period refunds on deletion and consume Lava confirmed-chargeback/refund events to cancel
+    payment basis with no operator involvement.
+  scope_in:
+  - automatic refund initiation for future unstarted periods
+  - automatic confirmed chargeback/refund handling
+  - durable command/event reconciliation
+  scope_out:
+  - manual operator confirmation and manual refund workflows
+  - live provider calls outside M3-07
+  - production deploy
+  inputs:
+  - ARCHITECTURE_BASELINE §4.4, §4.9
+  - M3-05, M3-08
+  - M3-07 live findings
+  deliverables:
+  - automatic refund/chargeback provider workflow and durable commands
+  - tests after provider contract is known
+  acceptance:
+  - No manual confirmation path exists.
+  - Deletion initiates a future-period refund automatically through Lava.
+  - Confirmed chargeback/refund events are consumed automatically and recalculate access/Q.
+  tests:
+  - refund/chargeback tests after contract verification
+  evidence: []
+  risk: Lava Public API 1.24.0 documents no refund/chargeback initiation endpoint and no confirmed-chargeback webhook; M3-07/M0-06B
+    must establish the actual behavior.
+  write_scope:
+  - src/billing/
+  - drizzle/
+  - test/billing/
+  critical: true
+  blocked_reason: No operator path by owner decision. Lava contract currently exposes only chargeback.initiated and no refund
+    initiation API; automatic confirmed-chargeback/refund behavior must be confirmed in M3-07/M0-06B.
+  history:
+  - from: backlog
+    to: ready
+    at: '2026-12-28'
+    by: orchestrator
+    reason: owner confirmed automatic-only process; no operators
+    ref: 'owner: никаких операторов нет, всё автоматизировано'
+  - from: ready
+    to: blocked
+    at: '2026-12-28'
+    by: orchestrator
+    reason: needs Lava confirmed-chargeback/refund event or API; not in 1.24 public contract
+    ref: M3-07 blocked by M0-06B
+  human_gate: false
+  review:
+    required: true
+    reviewer: null
+    verdict: null
+    base_sha: null
+    head_sha: null
+    approved_sha: null
+    ci_run: null
+- id: M3-11
+  milestone: M3
+  title: M3 hardening and M3-07 preflight
+  type: hardening
+  status: in_progress
+  depends_on:
+  - M3-09
+  owner: orchestrator
+  goal: Harden payment initiation (rate limit, recovery races, tests) and prepare safe preflight/mock E2E for the blocked
+    M3-07 live run.
+  scope_in:
+  - account payment creation rate limit 10 per 10 minutes
+  - guarded command recovery race fixes
+  - preflight script for Lava offers/webhook/public HTTPS/API health
+  - mock end-to-end coverage and tests
+  scope_out:
+  - live Lava calls
+  - operator workflows
+  - refund/chargeback provider features blocked in M3-10
+  inputs:
+  - M3-09
+  - ARCHITECTURE_BASELINE §8.3, §8.4, §8.8
+  deliverables:
+  - payment rate limiter
+  - preflight script
+  - regression tests
+  - mock E2E
+  acceptance:
+  - New payment keys are limited to 10 per 10 minutes per account while idempotent replay remains available.
+  - Stale command recovery only records/returns transitions it actually applied.
+  - A safe preflight command reports missing Lava/offer/webhook/public-HTTPS prerequisites before M3-07.
+  - Mock E2E and regression tests cover the hardening paths.
+  tests:
+  - rate limit tests
+  - recovery race tests
+  - preflight tests
+  - mock E2E
+  evidence: []
+  risk: No live Lava access; preflight can only validate configuration/read-only state until M0-06B.
+  write_scope:
+  - src/billing/
+  - test/billing/
+  - scripts/staging/
+  - package.json
+  - .env.example
+  critical: true
+  blocked_reason: null
+  history:
+  - from: backlog
+    to: ready
+    at: '2026-12-28'
+    by: orchestrator
+    reason: owner agreed to hardening/preflight and automatic-only refunds
+    ref: 'owner: A/B automatic, no operators'
+  - from: ready
+    to: in_progress
+    at: '2026-12-28'
+    by: orchestrator
+    reason: rate limit, recovery race and preflight work started
+    ref: M3-11
+  human_gate: false
+  review:
+    required: true
+    reviewer: null
+    verdict: null
+    base_sha: null
+    head_sha: null
+    approved_sha: null
+    ci_run: null
