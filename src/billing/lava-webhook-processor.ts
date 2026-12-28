@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { DatabaseService } from '../db/database.service.js';
 import type { LavaWebhookEnvelope } from './lava-webhook.service.js';
 import { LavaClient } from './lava/lava.client.js';
 import type {
@@ -111,6 +112,7 @@ function snapshot(subscription: LavaSubscription) {
 @Injectable()
 export class LavaWebhookProcessor {
   constructor(
+    private readonly database: DatabaseService,
     private readonly billing: BillingRepository,
     private readonly periods: PaidPeriodService,
     private readonly adjustments: BillingAdjustmentService,
@@ -287,8 +289,26 @@ export class LavaWebhookProcessor {
       return;
     }
     if (read.data.status === 'FAILED' || read.data.status === 'CANCELLED') {
-      await this.billing.updatePaymentIntent(intent.id, {
-        status: read.data.status === 'FAILED' ? 'failed' : 'cancelled',
+      const occurredAt =
+        date(read.data.processedAt) ??
+        date(read.data.createdAt) ??
+        date(envelope.createdAt) ??
+        new Date();
+      await this.database.db.transaction(async (tx) => {
+        await this.billing.updatePaymentIntentInTransaction(tx, intent.id, {
+          status: read.data.status === 'FAILED' ? 'failed' : 'cancelled',
+        });
+        await this.billing.appendFinancialEventInTransaction(tx, {
+          accountId: intent.accountId,
+          provider: intent.provider,
+          providerEventId: envelope.eventId,
+          dedupeKey: `lava:payment-failed:${intent.id}`,
+          type: 'payment_failed',
+          paymentIntentId: intent.id,
+          amountMinor: intent.amountMinor,
+          currency: intent.currency,
+          occurredAt,
+        });
       });
       return;
     }
@@ -399,25 +419,51 @@ export class LavaWebhookProcessor {
       });
     }
     const nextChargeAt = date(object.nextChargeAt);
-    await this.billing.upsertSubscription({
-      accountId: existing.accountId,
-      provider: existing.provider,
-      providerSubscriptionId,
-      offerId: existing.offerId,
-      firstPaymentIntentId: existing.firstPaymentIntentId,
-      status,
-      ...(date(object.accessEndsAt)
-        ? { accessEndsAt: date(object.accessEndsAt) }
-        : {}),
-      ...(nextChargeAt ? { nextChargeAt } : {}),
-      ...(envelope.eventType === 'subscription.cancelled' ||
-      envelope.eventType === 'subscription.expired' ||
-      (status === 'cancelled' && !nextChargeAt)
-        ? { nextChargeAt: null }
-        : {}),
-      ...(date(object.cancelledAt)
-        ? { cancelledAt: date(object.cancelledAt) }
-        : {}),
+    const eventAmount = amountMinor(object.amount);
+    const eventCurrency = currency(object.amount);
+    const amountPair =
+      eventAmount !== null && eventCurrency !== null
+        ? { amountMinor: eventAmount, currency: eventCurrency }
+        : {};
+    const eventType =
+      envelope.eventType === 'subscription.expired'
+        ? 'subscription_expired'
+        : 'subscription_cancelled';
+    const occurredAt =
+      (envelope.eventType === 'subscription.cancelled'
+        ? date(object.cancelledAt) ?? date(envelope.createdAt)
+        : date(envelope.createdAt)) ?? new Date();
+    await this.database.db.transaction(async (tx) => {
+      await this.billing.upsertSubscriptionInTransaction(tx, {
+        accountId: existing.accountId,
+        provider: existing.provider,
+        providerSubscriptionId,
+        offerId: existing.offerId,
+        firstPaymentIntentId: existing.firstPaymentIntentId,
+        status,
+        ...(date(object.accessEndsAt)
+          ? { accessEndsAt: date(object.accessEndsAt) }
+          : {}),
+        ...(nextChargeAt ? { nextChargeAt } : {}),
+        ...(envelope.eventType === 'subscription.cancelled' ||
+        envelope.eventType === 'subscription.expired' ||
+        (status === 'cancelled' && !nextChargeAt)
+          ? { nextChargeAt: null }
+          : {}),
+        ...(date(object.cancelledAt)
+          ? { cancelledAt: date(object.cancelledAt) }
+          : {}),
+      });
+      await this.billing.appendFinancialEventInTransaction(tx, {
+        accountId: existing.accountId,
+        provider: existing.provider,
+        providerEventId: envelope.eventId,
+        dedupeKey: `lava:${eventType}:${envelope.eventId}`,
+        type: eventType,
+        subscriptionId: existing.id,
+        ...amountPair,
+        occurredAt,
+      });
     });
   }
 
