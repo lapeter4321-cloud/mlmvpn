@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { DatabaseService } from '../db/database.service.js';
+import { ReferralService } from '../referrals/referrals.service.js';
 import { BillingRepository } from './billing.repository.js';
 import {
   billingPaidPeriods,
@@ -77,6 +78,7 @@ export class PaidPeriodService {
   constructor(
     private readonly database: DatabaseService,
     private readonly billing: BillingRepository,
+    private readonly referrals: ReferralService,
   ) {}
 
   async confirmManualPayment(
@@ -88,7 +90,7 @@ export class PaidPeriodService {
         'Provide an existing subscriptionId or a subscription snapshot, not both',
       );
     }
-    return this.database.db.transaction(async (tx) => {
+    const result = await this.database.db.transaction(async (tx) => {
       await this.billing.lockPaidPeriodsInTransaction(tx, input.accountId);
 
       const intent =
@@ -203,6 +205,8 @@ export class PaidPeriodService {
         periodCreated: period.created,
       };
     });
+    await this.referrals.recalculateForFundingChange(input.accountId);
+    return result;
   }
 
   async applyRecurringRenewal(
@@ -213,7 +217,7 @@ export class PaidPeriodService {
       throw new BadRequestException('Unsupported renewal status');
     }
 
-    return this.database.db.transaction(async (tx) => {
+    const result = await this.database.db.transaction(async (tx) => {
       await this.billing.lockPaidPeriodsInTransaction(tx, input.accountId);
 
       const subscription =
@@ -348,5 +352,9 @@ export class PaidPeriodService {
         periodCreated: period.created,
       };
     });
+    if (input.status === 'succeeded') {
+      await this.referrals.recalculateForFundingChange(input.accountId);
+    }
+    return result;
   }
 }

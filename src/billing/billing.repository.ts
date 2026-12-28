@@ -721,6 +721,87 @@ export class BillingRepository {
     return row;
   }
 
+  async findPaymentIntentByProviderPaymentIntentIdInTransaction(
+    tx: BillingTransaction,
+    provider: string,
+    providerPaymentIntentId: string,
+  ): Promise<typeof billingPaymentIntents.$inferSelect | undefined> {
+    const [row] = await tx
+      .select()
+      .from(billingPaymentIntents)
+      .where(
+        and(
+          eq(billingPaymentIntents.provider, provider),
+          eq(
+            billingPaymentIntents.providerPaymentIntentId,
+            providerPaymentIntentId,
+          ),
+        ),
+      );
+    return row;
+  }
+
+  async findPaymentByPaymentIntentIdInTransaction(
+    tx: BillingTransaction,
+    paymentIntentId: string,
+  ): Promise<typeof billingPayments.$inferSelect | undefined> {
+    const [row] = await tx
+      .select()
+      .from(billingPayments)
+      .where(eq(billingPayments.paymentIntentId, paymentIntentId));
+    return row;
+  }
+
+  async findPaidPeriodByPaymentIdInTransaction(
+    tx: BillingTransaction,
+    paymentId: string,
+  ): Promise<typeof billingPaidPeriods.$inferSelect | undefined> {
+    const [row] = await tx
+      .select()
+      .from(billingPaidPeriods)
+      .where(eq(billingPaidPeriods.paymentId, paymentId));
+    return row;
+  }
+
+  async cancelPaidPeriodInTransaction(
+    tx: BillingTransaction,
+    periodId: string,
+    cancelledAt: Date,
+  ): Promise<typeof billingPaidPeriods.$inferSelect | undefined> {
+    const [existing] = await tx
+      .select()
+      .from(billingPaidPeriods)
+      .where(eq(billingPaidPeriods.id, periodId))
+      .for('update');
+    if (!existing) {
+      return undefined;
+    }
+    if (existing.status === 'cancelled') {
+      return existing;
+    }
+    const [updated] = await tx
+      .update(billingPaidPeriods)
+      .set({ status: 'cancelled', cancelledAt })
+      .where(eq(billingPaidPeriods.id, periodId))
+      .returning();
+    return updated ?? existing;
+  }
+
+  async findActiveLavaSubscriptions(
+    accountId: string,
+  ): Promise<(typeof billingSubscriptions.$inferSelect)[]> {
+    return this.database.db
+      .select()
+      .from(billingSubscriptions)
+      .where(
+        and(
+          eq(billingSubscriptions.accountId, accountId),
+          eq(billingSubscriptions.provider, 'lava'),
+          eq(billingSubscriptions.status, 'active'),
+        ),
+      );
+  }
+
   async findSubscriptionByIdInTransaction(
     tx: BillingTransaction,
     id: string,

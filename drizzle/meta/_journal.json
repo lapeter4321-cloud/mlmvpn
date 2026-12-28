@@ -71,6 +71,13 @@
       "when": 1798464741483,
       "tag": "0009_lava_webhook_events",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798472820037,
+      "tag": "0010_integration_incidents",
+      "breakpoints": true
     }
   ]
 }
