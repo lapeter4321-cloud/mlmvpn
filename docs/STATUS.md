@@ -12,10 +12,10 @@
 
 | Статус | Пакетов |
 | --- | ---: |
-| backlog | 6 |
+| backlog | 5 |
 | blocked | 1 |
 | ready | 0 |
-| in_progress | 0 |
+| in_progress | 1 |
 | in_review | 0 |
 | changes_requested | 0 |
 | approved | 0 |
@@ -53,7 +53,7 @@
 | M2-05 | M2 | New-account registration through referral token | done | M1-02, M1-03, M2-02 | APPROVE |
 | M2-06 | M2 | M2 hardening: atomic registration, qualification backfill and cleanup | done | M2-04, M2-05 | APPROVE |
 | M3-01 | M3 | Payment Ledger and billing model | done | M2-06 | APPROVE |
-| M3-02 | M3 | Lava API v1.24/v3 adapter and invoice/payment creation | backlog | M3-01, M0-06A | — |
+| M3-02 | M3 | Lava API v1.24/v3 adapter and invoice/payment creation | in_progress | M3-01, M0-06A | — |
 | M3-03 | M3 | Lava webhook v3 inbox, signature and quarantine | backlog | M3-01, M3-02 | — |
 | M3-04 | M3 | Paid periods, subscriptions and renewals | backlog | M3-01, M3-02, M3-03 | — |
 | M3-05 | M3 | Refunds, chargebacks, real FundingFactPort and deletion cancellation | backlog | M3-04, M2-04, M2-06, M1-04, M0-13 | — |
@@ -62,7 +62,7 @@
 
 ## В работе (in_progress)
 
-- нет
+- M3-02 — Lava API v1.24/v3 adapter and invoice/payment creation (owner: orchestrator; с 2026-12-28)
 
 ## На ревью (in_review)
 
@@ -74,4 +74,4 @@
 
 ## Следующие eligible пакеты
 
-- M3-02 — Lava API v1.24/v3 adapter and invoice/payment creation (backlog; зависимости выполнены)
+- нет
