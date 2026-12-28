@@ -80,7 +80,8 @@ milestones:
   - Staging smoke и приёмка владельца.
   - 'Удаление аккаунта: автоматическая отмена активной Lava-подписки; начавшийся/использованный период не возвращается, будущий
     не начавшийся — по §4.4.'
-  note: M3 active. M3-01 and M3-02 done; M3-03 webhook inbox in progress. M3-07 live Lava E2E remains gated by M0-06B.
+  note: M3 active. M3-01..M3-03 done; M3-04 paid periods/period business next. M3-07 live Lava E2E remains gated by M0-06B
+    (test offer/account + public HTTPS).
   owner_accepted_at: '2026-12-28'
   owner_accepted_by: owner
   owner_acceptance_ref: 'chat: принимаю m3'
@@ -2951,7 +2952,7 @@ packages:
   milestone: M3
   title: Lava webhook v3 inbox, signature and quarantine
   type: feature
-  status: in_progress
+  status: done
   depends_on:
   - M3-01
   - M3-02
@@ -2979,7 +2980,26 @@ packages:
   - HMAC tests
   - duplicate/replay tests
   - quarantine tests
-  evidence: []
+  evidence:
+  - POST /webhooks/lava raw body capture before global JSON parser; public @Public route; production HTTPS gate via request.secure/request.protocol
+    honoring TRUST_PROXY; CSRF/auth unaffected.
+  - 'Lava Webhooks v3 HMAC-SHA256: t.v1 parsing, multiple v1 and comma/space-separated secrets for 24h rotation overlap, 5-minute
+    replay window, full whsec_ secret as UTF-8, constant-time compare, malformed header rejection.'
+  - 'webhook_events inbox/quarantine: unique (provider,event_id) plus unique dedupe_key (event id or lava:raw:<sha256>); raw_body_base64/raw_body_sha256
+    preserve exact signed bytes; raw_body nullable for invalid UTF-8/NUL.'
+  - 'Quarantine safety: payload/normalized_event omitted when JSONB-unsafe (NUL, lone surrogate, non-finite, too deep); event_version/delivery_attempt
+    safe int32; event_id/event_type bounded to 128 chars; headers unsafe values nulled; invalid JSON/envelope/headers/unknown
+    type stored without 500.'
+  - Header/body consistency checks for Lava-Event-Id/Lava-Event-Type; event ID UUID and strict RFC3339 date-time; known v3
+    event types incl. donation; malformed/unknown events returned 200 after durable quarantine storage; invalid signature
+    401; missing secret 503.
+  - 'Tests: webhook 19/19 (valid storage, dedupe, invalid/missing signature, stale t, malformed JSON, NUL payload, non-UTF8
+    base64, int32 overflow version/delivery, ID-less replay dedupe, unknown type, header mismatches, missing headers, secret
+    rotation, missing secret, production HTTPS); full 253/253; CI 52306296606; review APPROVE after fixes; PR #83 merged 2d8b3de.'
+  - 'Residuals: no rate limit/retention; body-parser `_body` coupling; no test for TRUST_PROXY=0, absent delivery attempt,
+    lone surrogates/deep payloads; header values not byte-preserved; DB check allows 0 but app requires 1; rewritten 0009
+    requires reset of any local/staging DB that applied the pre-fix migration; live M0-06B/M3-07 and business processing M3-04
+    remain.'
   risk: Публичный webhook достижим только после M0-06B/HTTPS; локально проверяется mock-подписью.
   write_scope:
   - src/billing/
@@ -3004,15 +3024,58 @@ packages:
     reason: M3-02 done; starting webhook v3 inbox. Scope corrected with drizzle/ and src/app.module.ts for the webhook_events
       migration and endpoint wiring.
     ref: M3 active
+  - from: in_progress
+    to: in_review
+    at: '2026-12-28'
+    by: orchestrator
+    reason: webhook endpoint/inbox/signature implementation ready
+    ref: b83766b
+  - from: in_review
+    to: changes_requested
+    at: '2026-12-28'
+    by: m3-03-review
+    reason: signed malformed events could 500; HTTPS/dedupe/date validation gaps
+    ref: b83766b
+  - from: changes_requested
+    to: in_progress
+    at: '2026-12-28'
+    by: orchestrator
+    reason: content-safe quarantine storage, raw bytes/base64, bounded metadata, fingerprint dedupe, strict date/delivery
+      validation, trust-proxy HTTPS
+    ref: f055901
+  - from: in_progress
+    to: in_review
+    at: '2026-12-28'
+    by: orchestrator
+    reason: fixes ready
+    ref: f055901
+  - from: in_review
+    to: approved
+    at: '2026-12-28'
+    by: m3-03-review
+    reason: APPROVE
+    ref: f055901
+  - from: approved
+    to: merged
+    at: '2026-12-28'
+    by: orchestrator
+    reason: 'PR #83 merged'
+    ref: 2d8b3de75553279fbbc263fba53cd84d29abfd3c
+  - from: merged
+    to: done
+    at: '2026-12-28'
+    by: orchestrator
+    reason: M3-03 closed
+    ref: 2d8b3de75553279fbbc263fba53cd84d29abfd3c
   human_gate: false
   review:
     required: true
-    reviewer: null
-    verdict: null
-    base_sha: null
-    head_sha: null
-    approved_sha: null
-    ci_run: null
+    reviewer: m3-03-review
+    verdict: APPROVE
+    base_sha: 357c5893364f6ee4682f434e9332e269d2783853
+    head_sha: f0559016540af6f77eee6fda560a030f977e68d4
+    approved_sha: f0559016540af6f77eee6fda560a030f977e68d4
+    ci_run: GitHub Actions run 52306296606 (verify/integration/compose success) on f055901
 - id: M3-04
   milestone: M3
   title: Paid periods, subscriptions and renewals
