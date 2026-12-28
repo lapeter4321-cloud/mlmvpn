@@ -80,8 +80,9 @@ milestones:
   - Staging smoke и приёмка владельца.
   - 'Удаление аккаунта: автоматическая отмена активной Lava-подписки; начавшийся/использованный период не возвращается, будущий
     не начавшийся — по §4.4.'
-  note: M3 active. M3-01..M3-04 done; M3-05 adjustments, real FundingFactPort and deletion cancellation in progress. M3-07
-    live Lava E2E remains gated by M0-06B.
+  note: 'M3 active. M3-01..M3-05 done; M3-06 reconciliation/worker next. Open before M3 exit: periodic Q recalculation at
+    natural paid-period expiry, future unstarted period refund/handling on deletion, successful cancellation persistence/confirmation,
+    and end-to-end inbox-to-business wiring. M3-07 live Lava remains gated by M0-06B.'
   owner_accepted_at: '2026-12-28'
   owner_accepted_by: owner
   owner_acceptance_ref: 'chat: принимаю m3'
@@ -3206,7 +3207,7 @@ packages:
   milestone: M3
   title: Refunds, chargebacks, real FundingFactPort and deletion cancellation
   type: feature
-  status: in_progress
+  status: done
   depends_on:
   - M3-04
   - M2-04
@@ -3238,7 +3239,27 @@ packages:
   - refund/chargeback tests
   - FundingFactPort/Q tests
   - deletion cancellation mock tests
-  evidence: []
+  evidence:
+  - 'Refund handling: FULL refund accepted only before period start; partial refund rejected; period cancelled, refund_succeeded
+    financial event recorded, Payment Ledger payment preserved; provider event id dedupe; Q recalculated after commit.'
+  - 'Chargeback handling: chargeback.initiated records event without cancelling access or recalculating Q; confirmed chargeback
+    cancels the period even when started, records chargeback_confirmed and recalculates Q.'
+  - 'Real FundingFactPort: BillingFundingFactPort checks active, non-cancelled periods for [startAt,endAt); default ReferralsModule
+    provider switched; QualificationEngine/ReferralService recalc after PaidPeriodService manual/renewal success; backfill
+    method/first-time command now uses real facts.'
+  - 'Deletion cancellation: AccountDeletionService calls LavaSubscriptionCancellationService after committed terminal deletion;
+    finds active Lava subscriptions, calls LavaClient.cancelSubscription once each; success accepted; unknown/rejected/exception
+    records durable integration_incidents (subscription_cancel, dedupe by provider subscription id); deletion remains terminal/204.'
+  - integration_incidents table (migration 0010) with provider/type/dedupe/account/subscription/providerSubscriptionId/status/reason/details;
+    incident service dedupes by dedupe key; BillingModule now imports ReferralsModule and LavaModule; AuthModule imports BillingModule.
+  - 'Tests: adjustments 6/6; real FundingFactPort/Q/backfill 1/1; deletion success+unknown 2; auth 33/33; full 278/278; CI
+    52330388092; review APPROVE; PR #89 merged 5fb3cd0.'
+  - 'Residuals before M3 exit: no scheduler for Q recalculation at natural period expiry; future unstarted period at account
+    deletion not refunded/incidented; successful cancellation not persisted locally (still active until event/reconciliation);
+    adjustment dedupe keys hardcoded lava and no content conflict check; incidents drop error.details/retryAfter; incident
+    dedupe permanent; no production caller/wiring for adjustments; deleted-account late renewal accepted (account inactive
+    but period can be created); renewal refund/chargeback resolution not represented; live Lava refund API availability not
+    verified.'
   risk: Живая отмена Lava и неизвестный результат требуют reconciliation; live-проверка в M3-07.
   write_scope:
   - src/billing/
@@ -3265,15 +3286,39 @@ packages:
     reason: M3-04 done; starting refunds/chargebacks/real FundingFactPort/deletion cancellation. Scope corrected with drizzle/
       and auth.module.ts for incident storage and deletion wiring.
     ref: M3 active
+  - from: in_progress
+    to: in_review
+    at: '2026-12-28'
+    by: orchestrator
+    reason: refund/chargeback, real FundingFactPort and deletion cancellation ready
+    ref: bc22259
+  - from: in_review
+    to: approved
+    at: '2026-12-28'
+    by: m3-05-review
+    reason: APPROVE
+    ref: bc22259
+  - from: approved
+    to: merged
+    at: '2026-12-28'
+    by: orchestrator
+    reason: 'PR #89 merged'
+    ref: 5fb3cd029e286164257874d169a3e3e939f6aaf1
+  - from: merged
+    to: done
+    at: '2026-12-28'
+    by: orchestrator
+    reason: M3-05 closed
+    ref: 5fb3cd029e286164257874d169a3e3e939f6aaf1
   human_gate: false
   review:
     required: true
-    reviewer: null
-    verdict: null
-    base_sha: null
-    head_sha: null
-    approved_sha: null
-    ci_run: null
+    reviewer: m3-05-review
+    verdict: APPROVE
+    base_sha: f60782a556aa94cb6c124102049dd232a4f431d4
+    head_sha: bc222593ad15996d05b250c4a728dd6873535ac2
+    approved_sha: bc222593ad15996d05b250c4a728dd6873535ac2
+    ci_run: GitHub Actions run 52330388092 (verify/integration/compose success) on bc22259
 - id: M3-06
   milestone: M3
   title: Reconciliation and integration incidents
