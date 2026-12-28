@@ -6,6 +6,7 @@ import { BillingAdjustmentService } from './billing-adjustment.service.js';
 import { BillingPaymentsController } from './billing-payments.controller.js';
 import { BillingPolicy } from './billing.policy.js';
 import { PaymentInitiationService } from './payment-initiation.service.js';
+import { PaymentRateLimiterService } from './payment-rate-limiter.service.js';
 import { BillingPaymentCommandRepository } from './payment-command.repository.js';
 import { BillingRepository } from './billing.repository.js';
 import { IntegrationIncidentService } from './integration-incident.service.js';
@@ -23,6 +24,7 @@ import { WebhookEventsRepository } from './webhook-events.repository.js';
   providers: [
     BillingPolicy,
     BillingPaymentCommandRepository,
+    PaymentRateLimiterService,
     PaymentInitiationService,
     BillingRepository,
     BillingAdjustmentService,

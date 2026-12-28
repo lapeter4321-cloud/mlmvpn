@@ -65,6 +65,8 @@ describe('payment initiation — M3-09', () => {
   let commands;
   let service;
   let fakeLava;
+  let rateLimitAllowed;
+  let rateLimitCalls;
   let previousEnv;
 
   beforeAll(async () => {
@@ -81,6 +83,8 @@ describe('payment initiation — M3-09', () => {
     billing = new BillingRepository(dbService);
     commands = new BillingPaymentCommandRepository(dbService);
     fakeLava = createFakeLava();
+    rateLimitAllowed = true;
+    rateLimitCalls = [];
     service = new PaymentInitiationService(
       dbService,
       billing,
@@ -88,6 +92,17 @@ describe('payment initiation — M3-09', () => {
       usersRepository,
       fakeLava,
       new IntegrationIncidentService(dbService),
+      {
+        consume: async (accountId) => {
+          rateLimitCalls.push(accountId);
+          return {
+            allowed: rateLimitAllowed,
+            limit: 10,
+            totalHits: rateLimitCalls.length,
+            retryAfterSeconds: rateLimitAllowed ? 0 : 600,
+          };
+        },
+      },
     );
   }, 180_000);
 
@@ -108,6 +123,8 @@ describe('payment initiation — M3-09', () => {
   beforeEach(async () => {
     await truncateAuthTables(dbService.pool);
     fakeLava.calls.length = 0;
+    rateLimitAllowed = true;
+    rateLimitCalls.length = 0;
     fakeLava.setResult({
       status: 'success',
       data: {
@@ -226,6 +243,22 @@ describe('payment initiation — M3-09', () => {
       'SELECT count(*)::int AS count FROM billing_payment_intents',
     );
     expect(intents.rows[0].count).toBe(0);
+  });
+
+  test('a rate-limited account cannot create another payment or reach Lava', async () => {
+    const user = await paidUser('initiate-rate-limit@example.test');
+    rateLimitAllowed = false;
+    await expect(
+      service.createPayment(user.id, 'one_time', 'key-rate-limit'),
+    ).rejects.toMatchObject({ status: 429 });
+    expect(rateLimitCalls).toEqual([user.id]);
+    expect(fakeLava.calls).toHaveLength(0);
+    const rows = await dbService.pool.query(
+      `SELECT
+         (SELECT count(*)::int FROM billing_payment_intents) AS intents,
+         (SELECT count(*)::int FROM billing_payment_commands) AS commands`,
+    );
+    expect(rows.rows[0]).toEqual({ intents: 0, commands: 0 });
   });
 
   test('missing offer configuration is a 503 and creates no intent or command', async () => {
