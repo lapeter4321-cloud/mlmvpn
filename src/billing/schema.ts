@@ -1,9 +1,11 @@
 import { sql } from 'drizzle-orm';
 import {
   bigint,
+  boolean,
   check,
   index,
   integer,
+  jsonb,
   pgTable,
   text,
   timestamp,
@@ -286,6 +288,62 @@ export const billingFinancialEvents = pgTable(
     check(
       'billing_financial_events_amount_currency_pair',
       sql`(${table.amountMinor} IS NULL) = (${table.currency} IS NULL)`,
+    ),
+  ],
+);
+
+/**
+ * Raw Lava webhook inbox. The row is written before any business effect; a
+ * duplicate (provider,event_id) is acknowledged without creating another row.
+ * Broken/unknown signed events remain here in quarantine with their raw body.
+ */
+export const webhookEvents = pgTable(
+  'webhook_events',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    provider: text('provider').notNull(),
+    eventId: text('event_id'),
+    eventType: text('event_type'),
+    eventVersion: integer('event_version'),
+    providerCreatedAt: timestamp('provider_created_at', {
+      withTimezone: true,
+    }),
+    deliveryAttempt: integer('delivery_attempt'),
+    dedupeKey: text('dedupe_key').notNull().unique(),
+    rawBody: text('raw_body'),
+    rawBodyBase64: text('raw_body_base64').notNull(),
+    rawBodySha256: text('raw_body_sha256').notNull(),
+    headers: jsonb('headers')
+      .$type<Record<string, string | null>>()
+      .notNull(),
+    signatureVerified: boolean('signature_verified').notNull().default(false),
+    status: text('status', { enum: ['inbox', 'quarantine'] }).notNull(),
+    quarantineReason: text('quarantine_reason'),
+    payload: jsonb('payload'),
+    normalizedEvent: jsonb('normalized_event'),
+    receivedAt: timestamp('received_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    processedAt: timestamp('processed_at', { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex('webhook_events_provider_event_uq').on(
+      table.provider,
+      table.eventId,
+    ),
+    index('webhook_events_status_received_idx').on(
+      table.status,
+      table.receivedAt,
+    ),
+    check(
+      'webhook_events_status_check',
+      sql`${table.status} in ('inbox', 'quarantine')`,
+    ),
+    check(
+      'webhook_events_delivery_attempt_nonnegative',
+      sql`${table.deliveryAttempt} IS NULL OR ${table.deliveryAttempt} >= 0`,
     ),
   ],
 );

@@ -64,6 +64,13 @@
       "when": 1798458630199,
       "tag": "0008_billing_ledger",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798464741483,
+      "tag": "0009_lava_webhook_events",
+      "breakpoints": true
     }
   ]
 }
