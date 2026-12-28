@@ -80,9 +80,10 @@ milestones:
   - Staging smoke и приёмка владельца.
   - 'Удаление аккаунта: автоматическая отмена активной Lava-подписки; начавшийся/использованный период не возвращается, будущий
     не начавшийся — по §4.4.'
-  note: 'M3 code packages M3-01..M3-06 done. M3-07 live Lava E2E remains blocked by M0-06B. M3 exit still requires: production
-    invoice/payment initiation route, chargeback.confirmed caller, renewal refund/chargeback correlation, future_period_refund
-    workflow, pending/missed-webhook reconciliation, and financial lifecycle event types for payment.failed/subscription cancellation/expiry.'
+  note: 'M3 code packages M3-01..M3-06 done; M3-07 live remains blocked by M0-06B. M3-08 closes the non-live M3 exit gaps
+    for lifecycle financial events and missed/pending-webhook reconciliation. Still before M3 exit: production invoice/payment
+    initiation route (needs offer/price config), chargeback.confirmed caller, renewal refund/chargeback correlation, future_period_refund
+    workflow, live Lava E2E.'
   owner_accepted_at: '2026-12-28'
   owner_accepted_by: owner
   owner_acceptance_ref: 'chat: принимаю m3'
@@ -3489,6 +3490,76 @@ packages:
   critical: true
   blocked_reason: null
   history: []
+  human_gate: false
+  review:
+    required: true
+    reviewer: null
+    verdict: null
+    base_sha: null
+    head_sha: null
+    approved_sha: null
+    ci_run: null
+- id: M3-08
+  milestone: M3
+  title: 'M3 exit: lifecycle financial events and missed-webhook reconciliation'
+  type: feature
+  status: in_progress
+  depends_on:
+  - M3-06
+  owner: orchestrator
+  goal: 'Close the non-live M3 exit gaps: write payment_failed/subscription lifecycle financial events and reconcile pending
+    payment intents and missed recurring renewals via provider reads/list.'
+  scope_in:
+  - payment.failed, subscription.cancelled and subscription.expired append idempotent financial events
+  - reconcile pending payment intents against provider state
+  - discover missed terminal renewals for active subscriptions via listRenewals and apply them idempotently
+  - backoff/fairness through reconciliation_tasks for these new passes
+  scope_out:
+  - production invoice/payment initiation route and owner offer/price configuration
+  - chargeback.confirmed caller
+  - renewal refund/chargeback correlation
+  - future_period_refund provider refund workflow
+  - live Lava access (M3-07)
+  inputs:
+  - ARCHITECTURE_BASELINE §8.3, §8.4, §9.2, §9.2.1, §11
+  - M3-06 worker/reconciliation
+  - M3-05 reviewer residual list
+  deliverables:
+  - financial lifecycle events and missed/pending reconciliation in the worker
+  - tests for idempotent events and missed/pending outcomes
+  acceptance:
+  - payment.failed, subscription.cancelled and subscription.expired append exactly one durable financial event per provider
+    event on first processing; replay is idempotent.
+  - A pending payment intent whose provider state is completed is reconciled into one paid period; still-pending retains task
+    backoff; failed/cancelled is terminal.
+  - A missed terminal renewal on an active subscription is discovered by listRenewals and applied via existing renewal idempotency;
+    retrying/non-terminal renewals stay pending with backoff; unknown remains incident/not applied.
+  - No blind provider command retry; tests cover replay and backoff.
+  tests:
+  - worker/reconciliation tests
+  - financial event idempotency tests
+  - missed renewal and pending payment tests
+  evidence: []
+  risk: Provider list semantics and terminal renewal detection depend on live Lava; M3-08 uses official contract and local
+    fakes.
+  write_scope:
+  - src/billing/
+  - test/billing/
+  critical: true
+  blocked_reason: null
+  history:
+  - from: backlog
+    to: ready
+    at: '2026-12-28'
+    by: orchestrator
+    reason: M3-06 done; M3-07 blocked by M0-06B. Bounded non-live M3 exit closure package.
+    ref: M3-06 done
+  - from: ready
+    to: in_progress
+    at: '2026-12-28'
+    by: orchestrator
+    reason: lifecycle events and missed/pending reconciliation started; owner informed in status report
+    ref: M3-07 blocked
   human_gate: false
   review:
     required: true
