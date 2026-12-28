@@ -2,6 +2,8 @@ import process from 'node:process';
 import {
   BadRequestException,
   ConflictException,
+  HttpException,
+  HttpStatus,
   Injectable,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -13,6 +15,7 @@ import type { LavaCallResult } from './lava/lava.types.js';
 import { toMinorUnits } from './money.js';
 import { BillingRepository } from './billing.repository.js';
 import { BillingPaymentCommandRepository } from './payment-command.repository.js';
+import { PaymentRateLimiterService } from './payment-rate-limiter.service.js';
 import { UsersRepository } from '../users/users.repository.js';
 import type { billingPaymentIntents } from './schema.js';
 
@@ -66,6 +69,7 @@ export class PaymentInitiationService {
     private readonly users: UsersRepository,
     private readonly lava: LavaClient,
     private readonly incidents: IntegrationIncidentService,
+    private readonly rateLimiter: PaymentRateLimiterService,
   ) {}
 
   async createPayment(
@@ -100,6 +104,19 @@ export class PaymentInitiationService {
     }
 
     const tariff = this.tariff(variant);
+    const limit = await this.rateLimiter.consume(accountId);
+    if (!limit.allowed) {
+      throw new HttpException(
+        {
+          statusCode: HttpStatus.TOO_MANY_REQUESTS,
+          error: 'Too Many Requests',
+          code: 'payment_rate_limited',
+          message: 'Too many payment initiations',
+          retryAfterSeconds: limit.retryAfterSeconds,
+        },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
     const created = await this.database.db.transaction(async (tx) => {
       const result = await this.billing.createPaymentIntentInTransaction(tx, {
         accountId,
@@ -170,11 +187,14 @@ export class PaymentInitiationService {
         if (!command || command.status !== 'pending') {
           return false;
         }
-        await this.commands.updateInTransaction(tx, command.id, {
+        const update = await this.commands.updateInTransaction(tx, command.id, {
           status: 'unknown',
           errorKind: 'process_interrupted',
           errorMessage: 'Payment creation command interrupted before completion',
         });
+        if (!update.applied || update.command.status !== 'unknown') {
+          return false;
+        }
         const intent = await this.billing.findPaymentIntentByIdInTransaction(
           tx,
           command.paymentIntentId,
@@ -330,16 +350,20 @@ export class PaymentInitiationService {
       paymentUrl?: string;
     } = {},
   ): Promise<PaymentInitiationResult> {
-    const updated = await this.database.db.transaction(async (tx) => {
-      const next = await this.commands.updateInTransaction(tx, command.id, {
-        status: commandStatus,
-        ...commandPatch,
-      });
+    const outcome = await this.database.db.transaction(async (tx) => {
+      const transition = await this.commands.updateInTransaction(
+        tx,
+        command.id,
+        {
+          status: commandStatus,
+          ...commandPatch,
+        },
+      );
       // A concurrent stale-command recovery may already have moved the
       // command to unknown. Only apply the intent transition when the guarded
       // pending -> terminal update actually won.
-      if (next.status !== commandStatus) {
-        return next;
+      if (!transition.applied || transition.command.status !== commandStatus) {
+        return { command: transition.command, applied: false };
       }
       if (commandStatus === 'succeeded') {
         await this.billing.updatePaymentIntentInTransaction(tx, intent.id, {
@@ -352,9 +376,10 @@ export class PaymentInitiationService {
           status: commandStatus === 'failed' ? 'failed' : 'unknown',
         });
       }
-      return next;
+      return { command: transition.command, applied: true };
     });
-    if (updated.status !== commandStatus) {
+    const updated = outcome.command;
+    if (!outcome.applied) {
       const intentAfter = await this.billing.findPaymentIntentById(intent.id);
       if (!intentAfter) {
         throw new Error('Payment intent disappeared');

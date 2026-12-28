@@ -17,6 +17,8 @@
     "test:integration": "pnpm build && node --experimental-vm-modules node_modules/jest/bin/jest.js --config jest.config.integration.mjs",
     "smoke:start": "node scripts/ci/smoke-start.mjs",
     "smoke:worker": "node scripts/ci/smoke-worker.mjs",
+    "preflight:lava": "node scripts/staging/lava-preflight.mjs",
+    "mock:e2e:lava": "pnpm build && node --experimental-vm-modules node_modules/jest/bin/jest.js --config jest.config.mjs test/billing/payment-initiation.service.test.mjs test/billing/billing-worker.service.test.mjs test/billing/lava-webhook.e2e.test.mjs --runInBand",
     "board:validate": "node tools/workboard/cli.mjs validate",
     "board:check": "node tools/workboard/cli.mjs check",
     "status:generate": "node tools/workboard/cli.mjs generate",

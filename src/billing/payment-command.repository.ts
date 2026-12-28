@@ -21,6 +21,11 @@ export interface UpdatePaymentCommandInput {
   errorMessage?: string | null;
 }
 
+export interface PaymentCommandUpdateResult {
+  command: typeof billingPaymentCommands.$inferSelect;
+  applied: boolean;
+}
+
 @Injectable()
 export class BillingPaymentCommandRepository {
   constructor(private readonly database: DatabaseService) {}
@@ -85,7 +90,7 @@ export class BillingPaymentCommandRepository {
     tx: BillingTransaction,
     id: string,
     patch: UpdatePaymentCommandInput,
-  ): Promise<typeof billingPaymentCommands.$inferSelect> {
+  ): Promise<PaymentCommandUpdateResult> {
     const [existing] = await tx
       .select()
       .from(billingPaymentCommands)
@@ -95,14 +100,17 @@ export class BillingPaymentCommandRepository {
       throw new Error('Payment command not found');
     }
     if (existing.status !== 'pending') {
-      return existing;
+      return { command: existing, applied: false };
     }
     const [updated] = await tx
       .update(billingPaymentCommands)
       .set({ ...patch, updatedAt: new Date() })
       .where(eq(billingPaymentCommands.id, id))
       .returning();
-    return updated ?? existing;
+    return {
+      command: updated ?? existing,
+      applied: updated !== undefined,
+    };
   }
 
   async findStalePending(
