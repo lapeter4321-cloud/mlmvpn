@@ -15,12 +15,12 @@
 | backlog | 1 |
 | blocked | 1 |
 | ready | 0 |
-| in_progress | 1 |
+| in_progress | 0 |
 | in_review | 0 |
 | changes_requested | 0 |
 | approved | 0 |
 | merged | 0 |
-| done | 29 |
+| done | 30 |
 | Итого | 32 |
 
 ## Пакеты
@@ -57,12 +57,12 @@
 | M3-03 | M3 | Lava webhook v3 inbox, signature and quarantine | done | M3-01, M3-02 | APPROVE |
 | M3-04 | M3 | Paid periods, subscriptions and renewals | done | M3-01, M3-02, M3-03 | APPROVE |
 | M3-05 | M3 | Refunds, chargebacks, real FundingFactPort and deletion cancellation | done | M3-04, M2-04, M2-06, M1-04, M0-13 | APPROVE |
-| M3-06 | M3 | Reconciliation and integration incidents | in_progress | M3-05 | — |
+| M3-06 | M3 | Reconciliation and integration incidents | done | M3-05 | APPROVE |
 | M3-07 | M3 | Lava test-mode E2E and public HTTPS staging | backlog | M3-06, M0-06B | — |
 
 ## В работе (in_progress)
 
-- M3-06 — Reconciliation and integration incidents (owner: orchestrator; с 2026-12-28)
+- нет
 
 ## На ревью (in_review)
 

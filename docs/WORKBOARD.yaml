@@ -80,8 +80,9 @@ milestones:
   - Staging smoke и приёмка владельца.
   - 'Удаление аккаунта: автоматическая отмена активной Lava-подписки; начавшийся/использованный период не возвращается, будущий
     не начавшийся — по §4.4.'
-  note: M3 active. M3-01..M3-05 done; M3-06 webhook/reconciliation/subscription-expiration worker and incident workflow in
-    progress. M3-07 live Lava remains gated by M0-06B.
+  note: 'M3 code packages M3-01..M3-06 done. M3-07 live Lava E2E remains blocked by M0-06B. M3 exit still requires: production
+    invoice/payment initiation route, chargeback.confirmed caller, renewal refund/chargeback correlation, future_period_refund
+    workflow, pending/missed-webhook reconciliation, and financial lifecycle event types for payment.failed/subscription cancellation/expiry.'
   owner_accepted_at: '2026-12-28'
   owner_accepted_by: owner
   owner_acceptance_ref: 'chat: принимаю m3'
@@ -3322,7 +3323,7 @@ packages:
   milestone: M3
   title: Reconciliation and integration incidents
   type: ops
-  status: in_progress
+  status: done
   depends_on:
   - M3-05
   owner: orchestrator
@@ -3349,7 +3350,29 @@ packages:
   - reconciliation tests
   - incident tests
   - worker tests
-  evidence: []
+  evidence:
+  - 'Worker: WorkerModule starts the billing worker in the separate worker process; 15s runOnce + no-overlap guard; inbox
+    claim with lease, max 10 attempts, exponential backoff, processedAt; idempotent replay; invalid envelopes consumed as
+    incidents; no queue retries for unknown provider commands.'
+  - 'Webhook mapping: payment.success/failed, renewal success/failed, refund.success, chargeback.initiated, subscription.cancelled/expired,
+    donations; major->minor conversion; idempotent ledger services; payment.failed reads provider state before closing and
+    can apply a completed payment; refund/chargeback pre-checks hold events pending until payment/period exists.'
+  - 'Reconciliation: unknown payment intents (provider GET or paginated billing-email search 10 pages/7-day window), renewals
+    and subscriptions read provider before any retry; durable reconciliation_tasks migration 0012 with attempts/backoff/blocked/fair
+    due ordering; capped failures remain visible; selected incident resolution.'
+  - 'Deletion: read-then-cancel retry with rejected/unknown details, backoff and caps; deleted-account sweep filters cancelledAt
+    IS NULL, confirms/persists cancellation, resolves subscription and cancellation incidents; deleted-account late paid period
+    rejected.'
+  - 'Incidents: 0011 adds history/evidence, resolution note, subscription nextChargeAt/cancelledAt and webhook processing
+    fields; service lists due incidents, resolves with note, reopens with history, stores open/resolve/reopen evidence.'
+  - 'Q expiry: worker recalculates accounts with stale paid_active and no active period; test proves qualification drops without
+    a new funding event; future unstarted periods at deletion create durable refund-required incidents.'
+  - 'Tests: worker/reconciliation 23/23; Lava client search/list 21/21; full local 302/302; smoke worker and start pass; migration:check
+    pass; CI 52342172246; review APPROVE after fixes; PR #92 merged f3ff8cc.'
+  - 'M3 exit residuals (not M3-06 acceptance): no production invoice/payment initiation route; no production caller for chargeback.confirmed;
+    no renewal refund/chargeback correlation; future_period_refund incident has no refund workflow; no pending/missed-webhook
+    reconciliation sweep beyond unknown; subscription.cancelled/expired and payment.failed update state without ledger financial
+    events; no operator unblock/requeue path for blocked tasks; M3-07 live remains blocked by M0-06B.'
   risk: Без live Lava можно проверить только mock-сценарии.
   write_scope:
   - src/billing/
@@ -3376,15 +3399,58 @@ packages:
     reason: Starting reconciliation/webhook worker and incident workflow. Scope corrected with drizzle/, src/worker/, src/referrals/
       and test/auth/ for the worker, migration fields, qualification expiry sweep and deletion-cancellation confirmation.
     ref: M3-05 done
+  - from: in_progress
+    to: in_review
+    at: '2026-12-28'
+    by: orchestrator
+    reason: worker, reconciliation and incident history ready
+    ref: 35c8b8b
+  - from: in_review
+    to: changes_requested
+    at: '2026-12-28'
+    by: m3-06-review
+    reason: renewal pending retry, reconciliation backoff/fairness, cancellation policy, search pagination/email, event ordering
+      and worker-policy tests
+    ref: 35c8b8b
+  - from: changes_requested
+    to: in_progress
+    at: '2026-12-28'
+    by: orchestrator
+    reason: durable tasks, retry/backoff, ordering guards, paginated search and expanded tests
+    ref: 5f36e2c
+  - from: in_progress
+    to: in_review
+    at: '2026-12-28'
+    by: orchestrator
+    reason: fixes ready
+    ref: 5f36e2c
+  - from: in_review
+    to: approved
+    at: '2026-12-28'
+    by: m3-06-review
+    reason: APPROVE
+    ref: 5f36e2c
+  - from: approved
+    to: merged
+    at: '2026-12-28'
+    by: orchestrator
+    reason: 'PR #92 merged'
+    ref: f3ff8cc082479fad5ed4b7f690f449c5d25229bf
+  - from: merged
+    to: done
+    at: '2026-12-28'
+    by: orchestrator
+    reason: M3-06 closed
+    ref: f3ff8cc082479fad5ed4b7f690f449c5d25229bf
   human_gate: false
   review:
     required: true
-    reviewer: null
-    verdict: null
-    base_sha: null
-    head_sha: null
-    approved_sha: null
-    ci_run: null
+    reviewer: m3-06-review
+    verdict: APPROVE
+    base_sha: 0cc8fcc540828ec4db8e6a47f9547e41f5c7b8a5
+    head_sha: 5f36e2cd95a9590b29c39bacfdaf70a93ec86a8c
+    approved_sha: 5f36e2cd95a9590b29c39bacfdaf70a93ec86a8c
+    ci_run: GitHub Actions run 52342172246 (verify/integration/compose success) on 5f36e2c; re-review confirmed typecheck/lint/migration:check
 - id: M3-07
   milestone: M3
   title: Lava test-mode E2E and public HTTPS staging
