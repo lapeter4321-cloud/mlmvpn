@@ -80,8 +80,7 @@ milestones:
   - Staging smoke и приёмка владельца.
   - 'Удаление аккаунта: автоматическая отмена активной Lava-подписки; начавшийся/использованный период не возвращается, будущий
     не начавшийся — по §4.4.'
-  note: M3 active. M3-01 and M3-02 done; M3-03 next. M3-07 live Lava E2E remains gated by M0-06B (test offer/account + public
-    HTTPS).
+  note: M3 active. M3-01 and M3-02 done; M3-03 webhook inbox in progress. M3-07 live Lava E2E remains gated by M0-06B.
   owner_accepted_at: '2026-12-28'
   owner_accepted_by: owner
   owner_acceptance_ref: 'chat: принимаю m3'
@@ -2952,7 +2951,7 @@ packages:
   milestone: M3
   title: Lava webhook v3 inbox, signature and quarantine
   type: feature
-  status: backlog
+  status: in_progress
   depends_on:
   - M3-01
   - M3-02
@@ -2987,9 +2986,24 @@ packages:
   - src/reliability/
   - src/app.setup.ts
   - test/billing/
+  - drizzle/
+  - src/app.module.ts
   critical: true
   blocked_reason: null
-  history: []
+  history:
+  - from: backlog
+    to: ready
+    at: '2026-12-28'
+    by: owner
+    reason: M3 plan accepted
+    ref: 'chat: принимаю m3'
+  - from: ready
+    to: in_progress
+    at: '2026-12-28'
+    by: orchestrator
+    reason: M3-02 done; starting webhook v3 inbox. Scope corrected with drizzle/ and src/app.module.ts for the webhook_events
+      migration and endpoint wiring.
+    ref: M3 active
   human_gate: false
   review:
     required: true
