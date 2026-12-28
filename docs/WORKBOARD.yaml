@@ -80,9 +80,10 @@ milestones:
   - Staging smoke и приёмка владельца.
   - 'Удаление аккаунта: автоматическая отмена активной Lava-подписки; начавшийся/использованный период не возвращается, будущий
     не начавшийся — по §4.4.'
-  note: M3 code packages M3-01..M3-06, M3-08 done; M3-09 payment initiation/billing email in progress. M3-07 live remains
-    blocked by M0-06B. M3 exit still requires live Lava E2E plus chargeback.confirmed caller, renewal refund/chargeback correlation
-    and future_period_refund provider workflow.
+  note: 'M3 code packages M3-01..M3-06, M3-08, M3-09 done. M3-07 live Lava E2E remains blocked by M0-06B and still needs the
+    two Lava offer IDs, LAVA_WEBHOOK_AUTH and public HTTPS. M3 exit still requires: live E2E, chargeback.confirmed caller,
+    renewal refund/chargeback correlation, future_period_refund provider workflow, and confirmation of Lava MONTHLY semantics
+    for the approved 30-day recurring period.'
   owner_accepted_at: '2026-12-28'
   owner_accepted_by: owner
   owner_acceptance_ref: 'chat: принимаю m3'
@@ -3643,7 +3644,7 @@ packages:
   milestone: M3
   title: Production payment initiation and billing email
   type: feature
-  status: in_progress
+  status: done
   depends_on:
   - M3-01
   - M3-02
@@ -3689,7 +3690,26 @@ packages:
   - mock Lava payment initiation tests
   - billing email tests
   - command replay/unknown/recovery tests
-  evidence: []
+  evidence:
+  - 'Owner tariff captured: VPN 30 days, 300 RUB, Lava, payment provider/method left to Lava, both one-time and recurring;
+    server-side env offers LAVA_OFFER_ID_ONE_TIME/RECURRING, price 30000 minor RUB and RUB currency; client body accepts only
+    variant.'
+  - 'Auth: PUT /auth/me/billing-email (auth/CSRF/policy) and billingEmail in /auth/me; billing email is separate from verified
+    login email and is required before payment.'
+  - 'Payment initiation: POST /billing/payments with Idempotency-Key; intent+command committed before Lava POST /api/v3/invoice;
+    success stores provider id/paymentUrl and returns 201; replay 200 without second call; unknown 202; rejection 422; variant
+    conflict 409; missing email 409; invalid provider amount/URL unknown with no URL; no blind retry.'
+  - 'Command recovery: stale pending commands become unknown with command-level payment_initiation incident, no Lava call;
+    worker runOnce invokes recovery before unknown reconciliation; finish checks the guarded command transition before touching
+    the intent.'
+  - Migration 0013 billing_payment_commands with intent/account FKs, unique intent, status/amount/currency checks and indexes;
+    env blank offer ids normalize to unset so .env.example boots and missing offers return 503.
+  - 'Tests: full local 323/323, payment-initiation 9/9, auth e2e 34/34, env 7/7; smoke worker/start and migration:check pass;
+    CI 52358026082; review APPROVE after one fix cycle; PR #98 merged be36eb5.'
+  - 'Residuals: actual Lava offer IDs not yet provided/created; LAVA_WEBHOOK_AUTH and public HTTPS missing; payment rate limit
+    not implemented; command recovery race low; stale command recovery returns true without checking guarded update; live
+    M3-07 blocked by M0-06B; chargeback.confirmed caller, renewal refund/chargeback correlation, future_period_refund provider
+    workflow, and live verification of MONTHLY vs 30-day recurring semantics remain.'
   risk: Offer IDs, webhook secret and public HTTPS still require owner/Lava dashboard; live verification is M3-07.
   write_scope:
   - src/billing/
@@ -3716,12 +3736,55 @@ packages:
     reason: starting production payment initiation and billing email; offer IDs remain env placeholders until owner obtains
       them from Lava
     ref: owner provided tariff
+  - from: in_progress
+    to: in_review
+    at: '2026-12-28'
+    by: orchestrator
+    reason: payment initiation, billing email and command recovery ready
+    ref: ce2276f
+  - from: in_review
+    to: changes_requested
+    at: '2026-12-28'
+    by: m3-09-review
+    reason: blank offer env values broke boot; guarded command race
+    ref: ce2276f
+  - from: changes_requested
+    to: in_progress
+    at: '2026-12-28'
+    by: orchestrator
+    reason: blank-as-unset env, finish race guard and tests
+    ref: cd1aa15
+  - from: in_progress
+    to: in_review
+    at: '2026-12-28'
+    by: orchestrator
+    reason: fixes ready
+    ref: cd1aa15
+  - from: in_review
+    to: approved
+    at: '2026-12-28'
+    by: m3-09-review
+    reason: APPROVE
+    ref: cd1aa15
+  - from: approved
+    to: merged
+    at: '2026-12-28'
+    by: orchestrator
+    reason: 'PR #98 merged'
+    ref: be36eb572e932070a9e71fa94461326b723a2398
+  - from: merged
+    to: done
+    at: '2026-12-28'
+    by: orchestrator
+    reason: M3-09 closed
+    ref: be36eb572e932070a9e71fa94461326b723a2398
   human_gate: false
   review:
     required: true
-    reviewer: null
-    verdict: null
-    base_sha: null
-    head_sha: null
-    approved_sha: null
-    ci_run: null
+    reviewer: m3-09-review
+    verdict: APPROVE
+    base_sha: bc053931ef99c2fad91ada0d636eb98e5615caf8
+    head_sha: cd1aa1549751f4690ee91f166a8e469dbd9f4f30
+    approved_sha: cd1aa1549751f4690ee91f166a8e469dbd9f4f30
+    ci_run: GitHub Actions run 52358026082 (verify/integration/compose success) on cd1aa15; re-review confirmed env 7/7, payment-initiation
+      9/9, auth 34/34, typecheck/lint/migration:check
