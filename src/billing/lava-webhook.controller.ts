@@ -16,6 +16,7 @@ import { LavaWebhookService } from './lava-webhook.service.js';
 
 type WebhookRequest = RawBodyRequest<IncomingMessage> & {
   secure?: boolean;
+  protocol?: string;
 };
 
 @Public()
@@ -38,10 +39,5 @@ export class LavaWebhookController {
 }
 
 function isHttps(request: WebhookRequest): boolean {
-  if (request.secure === true) {
-    return true;
-  }
-  const forwarded = request.headers['x-forwarded-proto'];
-  const value = Array.isArray(forwarded) ? forwarded[0] : forwarded;
-  return typeof value === 'string' && value.split(',')[0]?.trim() === 'https';
+  return request.secure === true || request.protocol === 'https';
 }

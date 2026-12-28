@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import process from 'node:process';
 import { Buffer } from 'node:buffer';
-import { createHmac, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from '@jest/globals';
 import request from 'supertest';
 import { DatabaseService } from '../../dist/db/database.service.js';
@@ -171,6 +171,9 @@ describe('Lava webhook v3 inbox — M3-03', () => {
       event_version: 3,
       delivery_attempt: 2,
       raw_body: event.raw,
+      raw_body_base64: Buffer.from(event.raw, 'utf8').toString('base64'),
+      raw_body_sha256: createHash('sha256').update(event.raw).digest('hex'),
+      dedupe_key: `lava:event:${event.eventId}`,
       signature_verified: true,
       status: 'inbox',
       quarantine_reason: null,
@@ -268,6 +271,112 @@ describe('Lava webhook v3 inbox — M3-03', () => {
       normalized_event: null,
       signature_verified: true,
     });
+  });
+
+  test('signed payload with NUL in a string is quarantined, not rejected by PostgreSQL JSONB', async () => {
+    const event = makeEvent();
+    const raw = event.raw.replace(
+      '"buyer@example.test"',
+      '"a\\u0000b"',
+    );
+    expect(raw).not.toBe(event.raw);
+    const response = await postWebhook(raw, {
+      eventId: event.eventId,
+      eventType: event.eventType,
+    });
+    expect(response.status).toBe(200);
+    expect(response.body.status).toBe('quarantine');
+    const rows = await events();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      status: 'quarantine',
+      quarantine_reason: 'payload_not_jsonb_safe',
+      payload: null,
+      normalized_event: null,
+      raw_body_base64: Buffer.from(raw, 'utf8').toString('base64'),
+    });
+  });
+
+  test('signed non-UTF-8 body is quarantined with exact raw bytes in base64', async () => {
+    const raw = Buffer.from([0xff, 0xfe, 0x7b, 0x7d]);
+    const eventId = randomUUID();
+    const response = await postWebhook(raw, {
+      eventId,
+      eventType: 'payment.success',
+    });
+    expect(response.status).toBe(200);
+    expect(response.body.status).toBe('quarantine');
+    const rows = await events();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      event_id: eventId,
+      event_type: 'payment.success',
+      status: 'quarantine',
+      quarantine_reason: 'invalid_json',
+      raw_body: null,
+      raw_body_base64: raw.toString('base64'),
+    });
+  });
+
+  test('out-of-range event version is stored as null and quarantined, not 500', async () => {
+    const event = makeEvent();
+    const raw = JSON.stringify(
+      { ...event.payload, version: 2_147_483_648 },
+      null,
+      2,
+    );
+    const response = await postWebhook(raw, {
+      eventId: event.eventId,
+      eventType: event.eventType,
+    });
+    expect(response.status).toBe(200);
+    expect(response.body.status).toBe('quarantine');
+    const rows = await events();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      status: 'quarantine',
+      quarantine_reason: 'invalid_envelope',
+      event_version: null,
+      raw_body_base64: Buffer.from(raw, 'utf8').toString('base64'),
+    });
+  });
+
+  test('out-of-range delivery attempt is quarantined with delivery_attempt null, not 500', async () => {
+    const event = makeEvent();
+    const response = await postWebhook(event.raw, {
+      eventId: event.eventId,
+      eventType: event.eventType,
+      deliveryAttempt: 2_147_483_648,
+    });
+    expect(response.status).toBe(200);
+    expect(response.body.status).toBe('quarantine');
+    const rows = await events();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      status: 'quarantine',
+      quarantine_reason: 'invalid_delivery_attempt',
+      delivery_attempt: null,
+    });
+  });
+
+  test('events without any eventId are deduplicated by raw-body fingerprint', async () => {
+    const event = makeEvent();
+    const payloadWithoutId = { ...event.payload };
+    delete payloadWithoutId.eventId;
+    const raw = JSON.stringify(payloadWithoutId, null, 2);
+    const first = await postWebhook(raw, { eventType: event.eventType });
+    const second = await postWebhook(raw, { eventType: event.eventType });
+    expect(first.status).toBe(200);
+    expect(first.body).toMatchObject({ duplicate: false, status: 'quarantine' });
+    expect(second.status).toBe(200);
+    expect(second.body).toMatchObject({ duplicate: true, status: 'quarantine' });
+    const rows = await events();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].event_id).toBeNull();
+    expect(rows[0].dedupe_key).toBe(
+      `lava:raw:${createHash('sha256').update(raw).digest('hex')}`,
+    );
+    expect(rows[0].quarantine_reason).toBe('invalid_envelope');
   });
 
   test('unknown event type is kept in quarantine with normalized envelope', async () => {

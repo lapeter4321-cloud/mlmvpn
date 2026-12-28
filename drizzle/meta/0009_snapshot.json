@@ -1,5 +1,5 @@
 {
-  "id": "5439a69c-5760-4230-903b-c3620e513811",
+  "id": "3f9e12b3-50ad-4206-a41a-9e140aadce9c",
   "prevId": "1b4e9ef6-8e26-4fb1-8693-2f03d08e339c",
   "version": "7",
   "dialect": "postgresql",
@@ -2257,8 +2257,26 @@
           "primaryKey": false,
           "notNull": false
         },
+        "dedupe_key": {
+          "name": "dedupe_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
         "raw_body": {
           "name": "raw_body",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "raw_body_base64": {
+          "name": "raw_body_base64",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "raw_body_sha256": {
+          "name": "raw_body_sha256",
           "type": "text",
           "primaryKey": false,
           "notNull": true
@@ -2360,7 +2378,15 @@
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "webhook_events_dedupe_key_unique": {
+          "name": "webhook_events_dedupe_key_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "dedupe_key"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {
         "webhook_events_status_check": {

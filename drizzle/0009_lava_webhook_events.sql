@@ -6,7 +6,10 @@ CREATE TABLE "webhook_events" (
 	"event_version" integer,
 	"provider_created_at" timestamp with time zone,
 	"delivery_attempt" integer,
-	"raw_body" text NOT NULL,
+	"dedupe_key" text NOT NULL,
+	"raw_body" text,
+	"raw_body_base64" text NOT NULL,
+	"raw_body_sha256" text NOT NULL,
 	"headers" jsonb NOT NULL,
 	"signature_verified" boolean DEFAULT false NOT NULL,
 	"status" text NOT NULL,
@@ -15,6 +18,7 @@ CREATE TABLE "webhook_events" (
 	"normalized_event" jsonb,
 	"received_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"processed_at" timestamp with time zone,
+	CONSTRAINT "webhook_events_dedupe_key_unique" UNIQUE("dedupe_key"),
 	CONSTRAINT "webhook_events_status_check" CHECK ("webhook_events"."status" in ('inbox', 'quarantine')),
 	CONSTRAINT "webhook_events_delivery_attempt_nonnegative" CHECK ("webhook_events"."delivery_attempt" IS NULL OR "webhook_events"."delivery_attempt" >= 0)
 );

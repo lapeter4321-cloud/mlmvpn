@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service.js';
 import { webhookEvents } from './schema.js';
 
@@ -10,7 +10,10 @@ export interface StoreWebhookEventInput {
   eventVersion: number | null;
   providerCreatedAt: Date | null;
   deliveryAttempt: number | null;
-  rawBody: string;
+  dedupeKey: string;
+  rawBody: string | null;
+  rawBodyBase64: string;
+  rawBodySha256: string;
   headers: Record<string, string | null>;
   signatureVerified: boolean;
   status: 'inbox' | 'quarantine';
@@ -36,7 +39,10 @@ export class WebhookEventsRepository {
         eventVersion: input.eventVersion,
         providerCreatedAt: input.providerCreatedAt,
         deliveryAttempt: input.deliveryAttempt,
+        dedupeKey: input.dedupeKey,
         rawBody: input.rawBody,
+        rawBodyBase64: input.rawBodyBase64,
+        rawBodySha256: input.rawBodySha256,
         headers: input.headers,
         signatureVerified: input.signatureVerified,
         status: input.status,
@@ -50,19 +56,12 @@ export class WebhookEventsRepository {
       return { event: created, created: true };
     }
 
-    if (input.eventId) {
-      const [existing] = await this.database.db
-        .select()
-        .from(webhookEvents)
-        .where(
-          and(
-            eq(webhookEvents.provider, input.provider),
-            eq(webhookEvents.eventId, input.eventId),
-          ),
-        );
-      if (existing) {
-        return { event: existing, created: false };
-      }
+    const [existing] = await this.database.db
+      .select()
+      .from(webhookEvents)
+      .where(eq(webhookEvents.dedupeKey, input.dedupeKey));
+    if (existing) {
+      return { event: existing, created: false };
     }
     throw new Error('Could not create or find the webhook event');
   }

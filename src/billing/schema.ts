@@ -311,7 +311,10 @@ export const webhookEvents = pgTable(
       withTimezone: true,
     }),
     deliveryAttempt: integer('delivery_attempt'),
-    rawBody: text('raw_body').notNull(),
+    dedupeKey: text('dedupe_key').notNull().unique(),
+    rawBody: text('raw_body'),
+    rawBodyBase64: text('raw_body_base64').notNull(),
+    rawBodySha256: text('raw_body_sha256').notNull(),
     headers: jsonb('headers')
       .$type<Record<string, string | null>>()
       .notNull(),
