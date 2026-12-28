@@ -62,8 +62,8 @@ milestones:
     корнями (DEC-0012/0013).
   - Конкурентные тесты, property-based тесты леса, отсутствие циклов.
   - Staging smoke и приёмка владельца.
-  note: M2-06 hardening added after owner chose to fix residuals before closing; M3 real FundingFactPort and Q backfill after
-    real facts remain future.
+  note: 'All M2 packages including M2-06 hardening done. M2 awaits owner acceptance. Remaining follow-ups: real M3 FundingFactPort
+    and Q backfill with real paid facts.'
   owner_accepted_at: '2026-12-27'
   owner_accepted_by: owner
   owner_acceptance_ref: 'chat: Принимаю план M2'
@@ -2575,7 +2575,7 @@ packages:
   milestone: M2
   title: 'M2 hardening: atomic registration, qualification backfill and cleanup'
   type: hardening
-  status: in_progress
+  status: done
   depends_on:
   - M2-04
   - M2-05
@@ -2613,7 +2613,21 @@ packages:
   - backfill test
   - module boundary test
   - cleanup test
-  evidence: []
+  evidence:
+  - Atomic new-account + inviter attach in one transaction for magic link and Telegram OIDC; users repository transaction
+    methods; pending claim/deletion inside tx; funding failure rolls back user/identity/pending; retry succeeds.
+  - Qualification backfill command shipped in runtime image (dist/referrals/qualification-backfill.cli.js, pnpm qualification:backfill);
+    local staging command returned 0 active accounts; method backfill tested with fake funding.
+  - ReferralsModule no longer exports ReferralRepository; module-boundary test asserts service export and repository exclusion;
+    AuthModule production writes remain through services.
+  - PendingReferralService periodic 5-minute cleanup with unref timer and cleanupExpired method; expiry cleanup test.
+  - 'Tests: 206 total (205 prior + module boundary), auth/referral 84; rollback tests for magic link and OIDC (user count/pending),
+    backfill, cleanup. CI 52278715802; review APPROVE after fixes; PR #73 merged 83b69b1.'
+  - 'Staging: m2-06-local-v2 deployed; health/echo; backfill CLI inside api container works (0 active accounts); staging stopped/cleaned;
+    local image/state restored.'
+  - 'Residual: real FundingFactPort remains M3; backfill with no-paid provider would clear paid-based Q if real paid periods
+    existed; cleanup timer lifecycle not directly tested; ReferralService transaction-scoped methods remain public; SELECT-then-DELETE
+    pending claim relies on upstream single-use tokens.'
   risk: Atomicity touches src/users; OIDC transaction path must preserve existing conflict semantics. Real FundingFactPort
     cannot be completed without M3 payment ledger.
   write_scope:
@@ -2639,12 +2653,54 @@ packages:
     by: orchestrator
     reason: started M2-06 hardening
     ref: M2 active
+  - from: in_progress
+    to: in_review
+    at: '2026-12-28'
+    by: orchestrator
+    reason: atomic registration, backfill, cleanup and boundary ready
+    ref: 806a550
+  - from: in_review
+    to: changes_requested
+    at: '2026-12-28'
+    by: m2-06-review
+    reason: required module-boundary test and OIDC rollback assertions missing
+    ref: 806a550
+  - from: changes_requested
+    to: in_progress
+    at: '2026-12-28'
+    by: orchestrator
+    reason: added boundary test, OIDC user/pending assertions, narrowed exception catch
+    ref: 84fb649
+  - from: in_progress
+    to: in_review
+    at: '2026-12-28'
+    by: orchestrator
+    reason: fixes ready
+    ref: 84fb649
+  - from: in_review
+    to: approved
+    at: '2026-12-28'
+    by: m2-06-review
+    reason: APPROVE
+    ref: 84fb649114e34f63753e1b1796cce75771a92968
+  - from: approved
+    to: merged
+    at: '2026-12-28'
+    by: orchestrator
+    reason: 'PR #73 merged'
+    ref: 83b69b15f2a124433b6ff6d6bd755e2c6e191b28
+  - from: merged
+    to: done
+    at: '2026-12-28'
+    by: orchestrator
+    reason: M2-06 hardening closed
+    ref: 83b69b15f2a124433b6ff6d6bd755e2c6e191b28
   human_gate: false
   review:
     required: true
-    reviewer: null
-    verdict: null
-    base_sha: null
-    head_sha: null
-    approved_sha: null
-    ci_run: null
+    reviewer: m2-06-review
+    verdict: APPROVE
+    base_sha: 9a249268a3b6edd9033a4e6a54c0b51d27b97a11
+    head_sha: 84fb649114e34f63753e1b1796cce75771a92968
+    approved_sha: 84fb649114e34f63753e1b1796cce75771a92968
+    ci_run: GitHub Actions run 52278715802 (verify/integration/compose success) on 84fb649
