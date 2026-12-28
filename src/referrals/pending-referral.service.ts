@@ -1,9 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { clearInterval, setInterval } from 'node:timers';
 import {
+  BadRequestException,
+  ConflictException,
   Injectable,
   Logger,
-  HttpException,
+  NotFoundException,
   type OnModuleDestroy,
   type OnModuleInit,
 } from '@nestjs/common';
@@ -199,7 +201,11 @@ export class PendingReferralService
       await this.referrals.setParentInTransaction(tx, accountId, inviterId);
       return true;
     } catch (error) {
-      if (error instanceof HttpException) {
+      if (
+        error instanceof BadRequestException ||
+        error instanceof ConflictException ||
+        error instanceof NotFoundException
+      ) {
         this.logger.warn(
           `Referral token was not applied to new account ${accountId}: ${error.message}`,
         );

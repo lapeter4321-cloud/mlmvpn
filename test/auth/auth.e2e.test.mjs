@@ -955,6 +955,11 @@ describe('M1-02 auth: official Nest authentication/authorization in AppModule', 
     expect(
       await usersRepository.findIdentity('telegram', 'tg-atomic-failure'),
     ).toBeNull();
+    const userCount = await dbService.pool.query(
+      'SELECT count(*)::int AS count FROM users',
+    );
+    expect(userCount.rows[0].count).toBe(1);
+    expect(await pendingCount()).toBe(1);
 
     await startOidcLogin(newJar, { referralToken: link.token });
     expect(await parentId((await me(newJar)).id)).toBe(inviter.id);
