@@ -80,9 +80,9 @@ milestones:
   - Staging smoke и приёмка владельца.
   - 'Удаление аккаунта: автоматическая отмена активной Lava-подписки; начавшийся/использованный период не возвращается, будущий
     не начавшийся — по §4.4.'
-  note: 'M3 code packages M3-01..M3-06 and M3-08 done. M3-07 live Lava E2E remains blocked by M0-06B. M3 exit still requires:
-    production invoice/payment initiation route (needs offer/price config), chargeback.confirmed caller, renewal refund/chargeback
-    correlation, future_period_refund provider workflow, and live Lava E2E.'
+  note: M3 code packages M3-01..M3-06, M3-08 done; M3-09 payment initiation/billing email in progress. M3-07 live remains
+    blocked by M0-06B. M3 exit still requires live Lava E2E plus chargeback.confirmed caller, renewal refund/chargeback correlation
+    and future_period_refund provider workflow.
   owner_accepted_at: '2026-12-28'
   owner_accepted_by: owner
   owner_acceptance_ref: 'chat: принимаю m3'
@@ -3639,3 +3639,89 @@ packages:
     approved_sha: 9a7e4ec5b5ae43036019b433daf7a554c51bfef9
     ci_run: 'GitHub Actions run 52348610394 (verify/integration/compose success) on 9a7e4ec; re-review: worker 32/32, client
       22/22, typecheck/lint/migration:check'
+- id: M3-09
+  milestone: M3
+  title: Production payment initiation and billing email
+  type: feature
+  status: in_progress
+  depends_on:
+  - M3-01
+  - M3-02
+  - M3-04
+  - M3-06
+  - M3-08
+  owner: orchestrator
+  goal: Create the real checkout path for the owner-approved 30-day 300 RUB tariff with both one-time and recurring Lava offers,
+    durable payment commands, billing-email capture and no blind invoice retry.
+  scope_in:
+  - authenticated billing-email capture and /auth/me exposure
+  - 'server-side 30-day tariff configuration: 30000 minor RUB, one-time offer and recurring offer'
+  - POST /billing/payments with idempotency key and variant (one_time|recurring)
+  - durable billing_payment_commands record before Lava POST /api/v3/invoice
+  - success/rejected/unknown command states, payment URL return, no blind retry
+  - stale pending command recovery into unknown and existing reconciliation
+  - mock Lava tests for both variants, replay, conflict, rejection, unknown and crash recovery
+  scope_out:
+  - creating offers in Lava dashboard (owner does this)
+  - live M3-07 E2E and public HTTPS
+  - chargeback.confirmed caller, renewal refund/chargeback correlation, future_period_refund provider workflow
+  - production deploy
+  inputs:
+  - ARCHITECTURE_BASELINE §8.3, §8.4, §9.2, §12.4
+  - M3-02 Lava client, M3-04 periods, M3-06/M3-08 reconciliation
+  - 'Owner tariff decision 2026-12-28: VPN 30 days, 300 RUB, Lava, provider/method left to Lava, both one-time and recurring'
+  deliverables:
+  - billing email endpoint
+  - tariff config and payment initiation service/controller
+  - billing_payment_commands migration and command recovery
+  - mock end-to-end tests
+  acceptance:
+  - An authenticated active account can set and read billing_email; payment initiation requires it.
+  - Both variants use server-controlled offers and 30000 minor RUB; the client supplies neither amount nor currency. paymentProvider/paymentMethod
+    are omitted (Lava choice).
+  - Intent and payment command are committed before the Lava invoice call; same idempotency key replay returns the stored
+    outcome without a second Lava call; conflicting replay is rejected.
+  - Successful invoice stores provider id/paymentUrl and returns the URL; Lava rejection fails the command without retry;
+    unknown marks command/intent unknown and returns no URL; no blind retry.
+  - Stale pending commands are converted to unknown and flow through existing reconciliation; tests cover both variants, replay,
+    rejection, unknown and recovery.
+  tests:
+  - mock Lava payment initiation tests
+  - billing email tests
+  - command replay/unknown/recovery tests
+  evidence: []
+  risk: Offer IDs, webhook secret and public HTTPS still require owner/Lava dashboard; live verification is M3-07.
+  write_scope:
+  - src/billing/
+  - src/auth/auth.controller.ts
+  - src/auth/auth.schemas.ts
+  - src/config/env.ts
+  - drizzle/
+  - .env.example
+  - test/billing/
+  - test/auth/
+  critical: true
+  blocked_reason: null
+  history:
+  - from: backlog
+    to: ready
+    at: '2026-12-28'
+    by: orchestrator
+    reason: M3-08 done; owner supplied tariff details and asked to continue
+    ref: 'owner: VPN 30 days, 300 RUB, Lava, both one-time and recurring'
+  - from: ready
+    to: in_progress
+    at: '2026-12-28'
+    by: orchestrator
+    reason: starting production payment initiation and billing email; offer IDs remain env placeholders until owner obtains
+      them from Lava
+    ref: owner provided tariff
+  human_gate: false
+  review:
+    required: true
+    reviewer: null
+    verdict: null
+    base_sha: null
+    head_sha: null
+    approved_sha: null
+    ci_run: null
