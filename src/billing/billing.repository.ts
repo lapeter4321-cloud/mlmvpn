@@ -1,4 +1,9 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { and, eq } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service.js';
 import {
@@ -112,6 +117,55 @@ export interface AppendFinancialEventInput {
   occurredAt: Date;
 }
 
+function intentTransitionAllowed(
+  from: PaymentIntentStatus,
+  to: PaymentIntentStatus,
+): boolean {
+  if (from === to) {
+    return true;
+  }
+  if (from === 'completed' || from === 'failed' || from === 'cancelled') {
+    return false;
+  }
+  if (from === 'pending' && to === 'new') {
+    return false;
+  }
+  if (from === 'unknown' && to === 'new') {
+    return false;
+  }
+  return true;
+}
+
+function subscriptionTransitionAllowed(
+  from: SubscriptionStatus,
+  to: SubscriptionStatus,
+): boolean {
+  if (from === to) {
+    return true;
+  }
+  if (from === 'unknown') {
+    return true;
+  }
+  if (from === 'active') {
+    return to === 'cancelled' || to === 'failed' || to === 'expired';
+  }
+  if (from === 'failed') {
+    return to === 'cancelled' || to === 'expired';
+  }
+  return false;
+}
+
+function renewalTransitionAllowed(
+  from: RenewalStatus,
+  to: RenewalStatus,
+): boolean {
+  return from === to || from === 'unknown';
+}
+
+function sameDate(a: Date, b: Date): boolean {
+  return a.getTime() === b.getTime();
+}
+
 @Injectable()
 export class BillingRepository {
   constructor(private readonly database: DatabaseService) {}
@@ -144,170 +198,317 @@ export class BillingRepository {
       input.idempotencyKey,
     );
     if (byKey) {
+      await this.assertPaymentIntentMatches(byKey, input);
       return { paymentIntent: byKey, created: false };
     }
     if (input.providerPaymentIntentId) {
-      const [byProvider] = await this.database.db
-        .select()
-        .from(billingPaymentIntents)
-        .where(
-          and(
-            eq(billingPaymentIntents.provider, input.provider),
-            eq(
-              billingPaymentIntents.providerPaymentIntentId,
-              input.providerPaymentIntentId,
-            ),
-          ),
-        );
+      const byProvider = await this.findPaymentIntentByProvider(
+        input.provider,
+        input.providerPaymentIntentId,
+      );
       if (byProvider) {
+        await this.assertPaymentIntentMatches(byProvider, input);
         return { paymentIntent: byProvider, created: false };
       }
     }
     throw new Error('Could not create or find the payment intent');
   }
 
+  /**
+   * Provider ids, URLs and terminal statuses are write-once. A retry can fill
+   * a missing field or advance a non-terminal status; it cannot clear or
+   * regress an established value.
+   */
   async updatePaymentIntent(
     id: string,
     patch: UpdatePaymentIntentInput,
   ): Promise<typeof billingPaymentIntents.$inferSelect> {
-    const values: Partial<typeof billingPaymentIntents.$inferInsert> = {
-      updatedAt: new Date(),
-    };
-    if (patch.providerPaymentIntentId !== undefined) {
-      values.providerPaymentIntentId = patch.providerPaymentIntentId;
-    }
-    if (patch.status !== undefined) {
-      values.status = patch.status;
-    }
-    if (patch.paymentUrl !== undefined) {
-      values.paymentUrl = patch.paymentUrl;
-    }
-    const [updated] = await this.database.db
-      .update(billingPaymentIntents)
-      .set(values)
-      .where(eq(billingPaymentIntents.id, id))
-      .returning();
-    if (!updated) {
-      throw new BadRequestException('Payment intent not found');
-    }
-    return updated;
+    return this.database.db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select()
+        .from(billingPaymentIntents)
+        .where(eq(billingPaymentIntents.id, id))
+        .for('update');
+      if (!existing) {
+        throw new NotFoundException('Payment intent not found');
+      }
+
+      const values: Partial<typeof billingPaymentIntents.$inferInsert> = {};
+      if (patch.providerPaymentIntentId !== undefined) {
+        const value = patch.providerPaymentIntentId;
+        if (value === null) {
+          if (existing.providerPaymentIntentId !== null) {
+            throw new ConflictException('Provider payment intent id cannot be cleared');
+          }
+        } else if (existing.providerPaymentIntentId === null) {
+          const byProvider = await tx
+            .select()
+            .from(billingPaymentIntents)
+            .where(
+              and(
+                eq(billingPaymentIntents.provider, existing.provider),
+                eq(billingPaymentIntents.providerPaymentIntentId, value),
+              ),
+            )
+            .for('update');
+          if (byProvider.some((row) => row.id !== existing.id)) {
+            throw new ConflictException(
+              'Provider payment intent id belongs to another intent',
+            );
+          }
+          values.providerPaymentIntentId = value;
+        } else if (existing.providerPaymentIntentId !== value) {
+          throw new ConflictException(
+            'Provider payment intent id cannot be changed',
+          );
+        }
+      }
+
+      if (patch.status !== undefined && patch.status !== existing.status) {
+        if (!intentTransitionAllowed(existing.status, patch.status)) {
+          throw new ConflictException(
+            `Payment intent status cannot move from ${existing.status} to ${patch.status}`,
+          );
+        }
+        values.status = patch.status;
+      }
+
+      if (patch.paymentUrl !== undefined) {
+        const value = patch.paymentUrl;
+        if (value === null) {
+          if (existing.paymentUrl !== null) {
+            throw new ConflictException('Payment URL cannot be cleared');
+          }
+        } else if (existing.paymentUrl === null) {
+          values.paymentUrl = value;
+        } else if (existing.paymentUrl !== value) {
+          throw new ConflictException('Payment URL cannot be changed');
+        }
+      }
+
+      if (Object.keys(values).length === 0) {
+        return existing;
+      }
+      const [updated] = await tx
+        .update(billingPaymentIntents)
+        .set({ ...values, updatedAt: new Date() })
+        .where(eq(billingPaymentIntents.id, existing.id))
+        .returning();
+      if (!updated) {
+        throw new NotFoundException('Payment intent not found');
+      }
+      return updated;
+    });
   }
 
+  /**
+   * Subscription provider identity is immutable; offer and first payment
+   * intent are write-once. Status follows a forward-only state machine.
+   * The row is locked so concurrent callers cannot lose each other's writes.
+   */
   async upsertSubscription(
     input: UpsertSubscriptionInput,
   ): Promise<typeof billingSubscriptions.$inferSelect> {
-    const [created] = await this.database.db
-      .insert(billingSubscriptions)
-      .values({
-        accountId: input.accountId,
-        provider: input.provider,
-        providerSubscriptionId: input.providerSubscriptionId,
-        offerId: input.offerId ?? null,
-        firstPaymentIntentId: input.firstPaymentIntentId ?? null,
-        status: input.status ?? 'active',
-        accessEndsAt: input.accessEndsAt ?? null,
-      })
-      .onConflictDoNothing()
-      .returning();
-    if (created) {
-      return created;
-    }
+    return this.database.db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(billingSubscriptions)
+        .values({
+          accountId: input.accountId,
+          provider: input.provider,
+          providerSubscriptionId: input.providerSubscriptionId,
+          offerId: input.offerId ?? null,
+          firstPaymentIntentId: input.firstPaymentIntentId ?? null,
+          status: input.status ?? 'active',
+          accessEndsAt: input.accessEndsAt ?? null,
+        })
+        .onConflictDoNothing()
+        .returning();
+      if (created) {
+        return created;
+      }
 
-    const [existing] = await this.database.db
-      .select()
-      .from(billingSubscriptions)
-      .where(
-        and(
-          eq(billingSubscriptions.provider, input.provider),
-          eq(
-            billingSubscriptions.providerSubscriptionId,
-            input.providerSubscriptionId,
+      const [existing] = await tx
+        .select()
+        .from(billingSubscriptions)
+        .where(
+          and(
+            eq(billingSubscriptions.provider, input.provider),
+            eq(
+              billingSubscriptions.providerSubscriptionId,
+              input.providerSubscriptionId,
+            ),
           ),
-        ),
-      );
-    if (!existing) {
-      throw new Error('Could not create or find the subscription');
-    }
-    const [updated] = await this.database.db
-      .update(billingSubscriptions)
-      .set({
-        offerId:
-          input.offerId !== undefined ? input.offerId : existing.offerId,
-        firstPaymentIntentId:
-          input.firstPaymentIntentId !== undefined
-            ? input.firstPaymentIntentId
-            : existing.firstPaymentIntentId,
-        status: input.status ?? existing.status,
-        accessEndsAt:
-          input.accessEndsAt !== undefined
-            ? input.accessEndsAt
-            : existing.accessEndsAt,
-        updatedAt: new Date(),
-      })
-      .where(eq(billingSubscriptions.id, existing.id))
-      .returning();
-    return updated ?? existing;
+        )
+        .for('update');
+      if (!existing) {
+        throw new Error('Could not create or find the subscription');
+      }
+      if (
+        existing.accountId !== input.accountId ||
+        existing.provider !== input.provider
+      ) {
+        throw new ConflictException(
+          'Subscription identity does not match the existing row',
+        );
+      }
+
+      const values: Partial<typeof billingSubscriptions.$inferInsert> = {};
+      if (input.offerId !== undefined && input.offerId !== null) {
+        if (existing.offerId === null) {
+          values.offerId = input.offerId;
+        } else if (existing.offerId !== input.offerId) {
+          throw new ConflictException('Subscription offer cannot be changed');
+        }
+      }
+      if (input.firstPaymentIntentId !== undefined && input.firstPaymentIntentId !== null) {
+        if (existing.firstPaymentIntentId === null) {
+          values.firstPaymentIntentId = input.firstPaymentIntentId;
+        } else if (existing.firstPaymentIntentId !== input.firstPaymentIntentId) {
+          throw new ConflictException(
+            'Subscription first payment intent cannot be changed',
+          );
+        }
+      }
+      if (input.status !== undefined && input.status !== existing.status) {
+        if (!subscriptionTransitionAllowed(existing.status, input.status)) {
+          throw new ConflictException(
+            `Subscription status cannot move from ${existing.status} to ${input.status}`,
+          );
+        }
+        values.status = input.status;
+      }
+      if (input.accessEndsAt !== undefined && input.accessEndsAt !== null) {
+        const nextStatus = values.status ?? existing.status;
+        const statusChanged = values.status !== undefined;
+        const mayShorten =
+          statusChanged ||
+          nextStatus !== 'active' ||
+          existing.status !== 'active';
+        const shouldUpdate =
+          existing.accessEndsAt === null ||
+          input.accessEndsAt.getTime() > existing.accessEndsAt.getTime() ||
+          (mayShorten && !sameDate(existing.accessEndsAt, input.accessEndsAt));
+        if (shouldUpdate) {
+          values.accessEndsAt = input.accessEndsAt;
+        }
+      }
+
+      if (Object.keys(values).length === 0) {
+        return existing;
+      }
+      const [updated] = await tx
+        .update(billingSubscriptions)
+        .set({ ...values, updatedAt: new Date() })
+        .where(eq(billingSubscriptions.id, existing.id))
+        .returning();
+      return updated ?? existing;
+    });
   }
 
+  /**
+   * Renewal id is the id of the first attempt and must not create a second
+   * financial operation. Amount/currency/occurred-at are write-once; attempts
+   * may only grow; status may move only out of unknown. Correlation ids can
+   * be filled but never cleared or changed.
+   */
   async upsertRenewal(
     input: UpsertRenewalInput,
   ): Promise<typeof billingRenewals.$inferSelect> {
-    const [created] = await this.database.db
-      .insert(billingRenewals)
-      .values({
-        accountId: input.accountId ?? null,
-        provider: input.provider,
-        providerRenewalId: input.providerRenewalId,
-        subscriptionId: input.subscriptionId ?? null,
-        status: input.status,
-        amountMinor: input.amountMinor,
-        currency: input.currency,
-        attempts: input.attempts,
-        occurredAt: input.occurredAt,
-      })
-      .onConflictDoNothing()
-      .returning();
-    if (created) {
-      return created;
-    }
+    return this.database.db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(billingRenewals)
+        .values({
+          accountId: input.accountId ?? null,
+          provider: input.provider,
+          providerRenewalId: input.providerRenewalId,
+          subscriptionId: input.subscriptionId ?? null,
+          status: input.status,
+          amountMinor: input.amountMinor,
+          currency: input.currency,
+          attempts: input.attempts,
+          occurredAt: input.occurredAt,
+        })
+        .onConflictDoNothing()
+        .returning();
+      if (created) {
+        return created;
+      }
 
-    const [existing] = await this.database.db
-      .select()
-      .from(billingRenewals)
-      .where(
-        and(
-          eq(billingRenewals.provider, input.provider),
-          eq(billingRenewals.providerRenewalId, input.providerRenewalId),
-        ),
-      );
-    if (!existing) {
-      throw new Error('Could not create or find the renewal');
-    }
-    const [updated] = await this.database.db
-      .update(billingRenewals)
-      .set({
-        accountId: input.accountId !== undefined ? input.accountId : existing.accountId,
-        subscriptionId:
-          input.subscriptionId !== undefined
-            ? input.subscriptionId
-            : existing.subscriptionId,
-        status: input.status,
-        amountMinor: input.amountMinor,
-        currency: input.currency,
-        attempts: input.attempts,
-        occurredAt: input.occurredAt,
-        updatedAt: new Date(),
-      })
-      .where(eq(billingRenewals.id, existing.id))
-      .returning();
-    return updated ?? existing;
+      const [existing] = await tx
+        .select()
+        .from(billingRenewals)
+        .where(
+          and(
+            eq(billingRenewals.provider, input.provider),
+            eq(billingRenewals.providerRenewalId, input.providerRenewalId),
+          ),
+        )
+        .for('update');
+      if (!existing) {
+        throw new Error('Could not create or find the renewal');
+      }
+      if (
+        existing.amountMinor !== input.amountMinor ||
+        existing.currency !== input.currency ||
+        !sameDate(existing.occurredAt, input.occurredAt)
+      ) {
+        throw new ConflictException(
+          'Renewal amount, currency and time cannot be changed',
+        );
+      }
+
+      const values: Partial<typeof billingRenewals.$inferInsert> = {};
+      if (input.accountId !== undefined && input.accountId !== null) {
+        if (existing.accountId === null) {
+          values.accountId = input.accountId;
+        } else if (existing.accountId !== input.accountId) {
+          throw new ConflictException('Renewal account cannot be changed');
+        }
+      }
+      if (
+        input.subscriptionId !== undefined &&
+        input.subscriptionId !== null
+      ) {
+        if (existing.subscriptionId === null) {
+          values.subscriptionId = input.subscriptionId;
+        } else if (existing.subscriptionId !== input.subscriptionId) {
+          throw new ConflictException(
+            'Renewal subscription cannot be changed',
+          );
+        }
+      }
+      if (input.status !== existing.status) {
+        if (!renewalTransitionAllowed(existing.status, input.status)) {
+          throw new ConflictException(
+            `Renewal status cannot move from ${existing.status} to ${input.status}`,
+          );
+        }
+        values.status = input.status;
+      }
+      if (input.attempts > existing.attempts) {
+        values.attempts = input.attempts;
+      }
+
+      if (Object.keys(values).length === 0) {
+        return existing;
+      }
+      const [updated] = await tx
+        .update(billingRenewals)
+        .set({ ...values, updatedAt: new Date() })
+        .where(eq(billingRenewals.id, existing.id))
+        .returning();
+      return updated ?? existing;
+    });
   }
 
   async recordPayment(input: RecordPaymentInput): Promise<{
     payment: typeof billingPayments.$inferSelect;
     created: boolean;
   }> {
-    if ((input.paymentIntentId ?? null) === null && (input.renewalId ?? null) === null) {
+    if (
+      (input.paymentIntentId ?? null) === null &&
+      (input.renewalId ?? null) === null
+    ) {
       throw new BadRequestException(
         'A payment requires a payment intent or a renewal',
       );
@@ -348,7 +549,10 @@ export class BillingRepository {
     period: typeof billingPaidPeriods.$inferSelect;
     created: boolean;
   }> {
-    if ((input.paymentId ?? null) === null && (input.renewalId ?? null) === null) {
+    if (
+      (input.paymentId ?? null) === null &&
+      (input.renewalId ?? null) === null
+    ) {
       throw new BadRequestException(
         'A paid period requires a payment or a renewal',
       );
@@ -419,6 +623,52 @@ export class BillingRepository {
     return { event: existing, created: false };
   }
 
+  private async assertPaymentIntentMatches(
+    existing: typeof billingPaymentIntents.$inferSelect,
+    input: CreatePaymentIntentInput,
+  ): Promise<void> {
+    if (
+      existing.accountId !== input.accountId ||
+      existing.provider !== input.provider ||
+      existing.amountMinor !== input.amountMinor ||
+      existing.currency !== input.currency ||
+      existing.type !== input.type
+    ) {
+      throw new ConflictException(
+        'Idempotency key or provider payment intent id belongs to a different payment intent',
+      );
+    }
+    if (
+      existing.offerId !== null &&
+      input.offerId !== null &&
+      input.offerId !== undefined &&
+      existing.offerId !== input.offerId
+    ) {
+      throw new ConflictException('Payment intent offer does not match');
+    }
+    if (
+      existing.providerPaymentIntentId !== null &&
+      input.providerPaymentIntentId !== null &&
+      input.providerPaymentIntentId !== undefined &&
+      existing.providerPaymentIntentId !== input.providerPaymentIntentId
+    ) {
+      throw new ConflictException(
+        'Provider payment intent id does not match the existing intent',
+      );
+    }
+    if (input.providerPaymentIntentId) {
+      const byProvider = await this.findPaymentIntentByProvider(
+        existing.provider,
+        input.providerPaymentIntentId,
+      );
+      if (byProvider && byProvider.id !== existing.id) {
+        throw new ConflictException(
+          'Provider payment intent id belongs to another intent',
+        );
+      }
+    }
+  }
+
   private async findPaymentIntentByIdempotencyKey(
     idempotencyKey: string,
   ): Promise<typeof billingPaymentIntents.$inferSelect | undefined> {
@@ -426,6 +676,25 @@ export class BillingRepository {
       .select()
       .from(billingPaymentIntents)
       .where(eq(billingPaymentIntents.idempotencyKey, idempotencyKey));
+    return row;
+  }
+
+  private async findPaymentIntentByProvider(
+    provider: string,
+    providerPaymentIntentId: string,
+  ): Promise<typeof billingPaymentIntents.$inferSelect | undefined> {
+    const [row] = await this.database.db
+      .select()
+      .from(billingPaymentIntents)
+      .where(
+        and(
+          eq(billingPaymentIntents.provider, provider),
+          eq(
+            billingPaymentIntents.providerPaymentIntentId,
+            providerPaymentIntentId,
+          ),
+        ),
+      );
     return row;
   }
 }

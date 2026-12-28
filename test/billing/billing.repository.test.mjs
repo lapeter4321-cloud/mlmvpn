@@ -85,7 +85,7 @@ describe('billing ledger — M3-01', () => {
     });
   }
 
-  test('payment intent is idempotent by key and provider id; money and provider id are preserved', async () => {
+  test('payment intent is idempotent by key and provider id; conflicting requests are rejected', async () => {
     const user = await account('billing-intent@example.test');
     const first = await paymentIntent(user.id);
     expect(first.created).toBe(true);
@@ -98,17 +98,11 @@ describe('billing ledger — M3-01', () => {
       status: 'pending',
     });
 
-    const repeatedKey = await paymentIntent(user.id, {
-      amountMinor: 1,
-      currency: 'USD',
-      providerPaymentIntentId: 'other-intent',
-      status: 'completed',
-    });
+    const repeatedKey = await paymentIntent(user.id);
     expect(repeatedKey.created).toBe(false);
     expect(repeatedKey.paymentIntent.id).toBe(first.paymentIntent.id);
     expect(repeatedKey.paymentIntent.amountMinor).toBe(10000);
     expect(repeatedKey.paymentIntent.currency).toBe('RUB');
-    expect(repeatedKey.paymentIntent.status).toBe('pending');
     expect(repeatedKey.paymentIntent.providerPaymentIntentId).toBe(
       'lava-intent-1',
     );
@@ -118,7 +112,78 @@ describe('billing ledger — M3-01', () => {
     });
     expect(repeatedProvider.created).toBe(false);
     expect(repeatedProvider.paymentIntent.id).toBe(first.paymentIntent.id);
+
+    await expect(
+      paymentIntent(user.id, { amountMinor: 1 }),
+    ).rejects.toThrow();
+    await expect(
+      paymentIntent(user.id, { currency: 'USD' }),
+    ).rejects.toThrow();
+    const other = await account('billing-other@example.test');
+    await expect(
+      paymentIntent(other.id, { idempotencyKey: 'intent-other' }),
+    ).rejects.toThrow();
+    await expect(
+      paymentIntent(user.id, {
+        idempotencyKey: 'intent-1',
+        providerPaymentIntentId: 'other-intent',
+      }),
+    ).rejects.toThrow();
     expect(await count('billing_payment_intents')).toBe(1);
+  });
+
+  test('payment intent provider id and terminal status cannot regress', async () => {
+    const user = await account('billing-intent-state@example.test');
+    const created = await paymentIntent(user.id, {
+      idempotencyKey: 'intent-state',
+      providerPaymentIntentId: null,
+      paymentUrl: null,
+      status: 'new',
+    });
+    const pending = await billing.updatePaymentIntent(
+      created.paymentIntent.id,
+      {
+        providerPaymentIntentId: 'lava-intent-state',
+        status: 'pending',
+        paymentUrl: 'https://pay.example.test/state',
+      },
+    );
+    expect(pending).toMatchObject({
+      providerPaymentIntentId: 'lava-intent-state',
+      status: 'pending',
+      paymentUrl: 'https://pay.example.test/state',
+    });
+    const completed = await billing.updatePaymentIntent(
+      created.paymentIntent.id,
+      { status: 'completed' },
+    );
+    expect(completed.status).toBe('completed');
+
+    await expect(
+      billing.updatePaymentIntent(created.paymentIntent.id, {
+        status: 'pending',
+      }),
+    ).rejects.toThrow();
+    await expect(
+      billing.updatePaymentIntent(created.paymentIntent.id, {
+        providerPaymentIntentId: null,
+      }),
+    ).rejects.toThrow();
+    await expect(
+      billing.updatePaymentIntent(created.paymentIntent.id, {
+        providerPaymentIntentId: 'lava-intent-other',
+      }),
+    ).rejects.toThrow();
+    await expect(
+      billing.updatePaymentIntent(created.paymentIntent.id, {
+        paymentUrl: 'https://pay.example.test/other',
+      }),
+    ).rejects.toThrow();
+    const unchanged = await billing.updatePaymentIntent(
+      created.paymentIntent.id,
+      { status: 'completed' },
+    );
+    expect(unchanged.providerPaymentIntentId).toBe('lava-intent-state');
   });
 
   test('a successful payment is idempotent by payment intent and is never overwritten', async () => {
@@ -233,26 +298,195 @@ describe('billing ledger — M3-01', () => {
     expect(await count('billing_paid_periods')).toBe(1);
   });
 
-  test('subscription identity is unique and mutable status is updated', async () => {
+  test('renewal amount, time and correlation are write-once and terminal status cannot regress', async () => {
+    const user = await account('billing-renewal-state@example.test');
+    const other = await account('billing-renewal-other@example.test');
+    const subscription = await billing.upsertSubscription({
+      accountId: user.id,
+      provider: 'lava',
+      providerSubscriptionId: 'lava-sub-renewal-state',
+      status: 'active',
+    });
+    const otherSubscription = await billing.upsertSubscription({
+      accountId: other.id,
+      provider: 'lava',
+      providerSubscriptionId: 'lava-sub-renewal-other',
+      status: 'active',
+    });
+    const first = await billing.upsertRenewal({
+      accountId: user.id,
+      provider: 'lava',
+      providerRenewalId: 'lava-renewal-state',
+      subscriptionId: subscription.id,
+      status: 'unknown',
+      amountMinor: 15000,
+      currency: 'RUB',
+      attempts: 0,
+      occurredAt: RENEWAL_AT,
+    });
+    await expect(
+      billing.upsertRenewal({
+        accountId: user.id,
+        provider: 'lava',
+        providerRenewalId: 'lava-renewal-state',
+        subscriptionId: subscription.id,
+        status: 'succeeded',
+        amountMinor: 1,
+        currency: 'RUB',
+        attempts: 1,
+        occurredAt: RENEWAL_AT,
+      }),
+    ).rejects.toThrow();
+    await expect(
+      billing.upsertRenewal({
+        accountId: user.id,
+        provider: 'lava',
+        providerRenewalId: 'lava-renewal-state',
+        subscriptionId: subscription.id,
+        status: 'succeeded',
+        amountMinor: 15000,
+        currency: 'RUB',
+        attempts: 1,
+        occurredAt: new Date('2027-01-01T00:00:00.000Z'),
+      }),
+    ).rejects.toThrow();
+
+    const succeeded = await billing.upsertRenewal({
+      accountId: null,
+      provider: 'lava',
+      providerRenewalId: 'lava-renewal-state',
+      subscriptionId: null,
+      status: 'succeeded',
+      amountMinor: 15000,
+      currency: 'RUB',
+      attempts: 2,
+      occurredAt: RENEWAL_AT,
+    });
+    expect(succeeded).toMatchObject({
+      accountId: user.id,
+      subscriptionId: subscription.id,
+      status: 'succeeded',
+      attempts: 2,
+    });
+    await expect(
+      billing.upsertRenewal({
+        accountId: user.id,
+        provider: 'lava',
+        providerRenewalId: 'lava-renewal-state',
+        subscriptionId: subscription.id,
+        status: 'failed',
+        amountMinor: 15000,
+        currency: 'RUB',
+        attempts: 3,
+        occurredAt: RENEWAL_AT,
+      }),
+    ).rejects.toThrow();
+    await expect(
+      billing.upsertRenewal({
+        accountId: other.id,
+        provider: 'lava',
+        providerRenewalId: 'lava-renewal-state',
+        subscriptionId: subscription.id,
+        status: 'succeeded',
+        amountMinor: 15000,
+        currency: 'RUB',
+        attempts: 3,
+        occurredAt: RENEWAL_AT,
+      }),
+    ).rejects.toThrow();
+    await expect(
+      billing.upsertRenewal({
+        accountId: user.id,
+        provider: 'lava',
+        providerRenewalId: 'lava-renewal-state',
+        subscriptionId: otherSubscription.id,
+        status: 'succeeded',
+        amountMinor: 15000,
+        currency: 'RUB',
+        attempts: 3,
+        occurredAt: RENEWAL_AT,
+      }),
+    ).rejects.toThrow();
+    expect(first.id).toBe(succeeded.id);
+  });
+
+  test('subscription identity is unique, write-once fields survive, and terminal status cannot regress', async () => {
     const user = await account('billing-subscription@example.test');
+    const intent = await paymentIntent(user.id, {
+      idempotencyKey: 'intent-subscription',
+      providerPaymentIntentId: 'lava-intent-subscription',
+    });
     const first = await billing.upsertSubscription({
       accountId: user.id,
       provider: 'lava',
       providerSubscriptionId: 'lava-sub-2',
+      offerId: 'offer-1',
+      firstPaymentIntentId: intent.paymentIntent.id,
       status: 'active',
+      accessEndsAt: new Date('2027-02-01T00:00:00.000Z'),
     });
+    await expect(
+      billing.upsertSubscription({
+        accountId: user.id,
+        provider: 'lava',
+        providerSubscriptionId: 'lava-sub-2',
+        offerId: 'offer-2',
+      }),
+    ).rejects.toThrow();
+    await expect(
+      billing.upsertSubscription({
+        accountId: user.id,
+        provider: 'lava',
+        providerSubscriptionId: 'lava-sub-2',
+        firstPaymentIntentId: '00000000-0000-0000-0000-000000000001',
+      }),
+    ).rejects.toThrow();
+
+    const staleActive = await billing.upsertSubscription({
+      accountId: user.id,
+      provider: 'lava',
+      providerSubscriptionId: 'lava-sub-2',
+      status: 'active',
+      accessEndsAt: new Date('2027-01-15T00:00:00.000Z'),
+    });
+    expect(staleActive.accessEndsAt.toISOString()).toBe(
+      '2027-02-01T00:00:00.000Z',
+    );
+    const extendedActive = await billing.upsertSubscription({
+      accountId: user.id,
+      provider: 'lava',
+      providerSubscriptionId: 'lava-sub-2',
+      status: 'active',
+      accessEndsAt: new Date('2027-03-01T00:00:00.000Z'),
+    });
+    expect(extendedActive.accessEndsAt.toISOString()).toBe(
+      '2027-03-01T00:00:00.000Z',
+    );
+
     const cancelled = await billing.upsertSubscription({
       accountId: user.id,
       provider: 'lava',
       providerSubscriptionId: 'lava-sub-2',
+      offerId: null,
+      firstPaymentIntentId: null,
       status: 'cancelled',
       accessEndsAt: new Date('2027-02-01T00:00:00.000Z'),
     });
     expect(cancelled.id).toBe(first.id);
     expect(cancelled.status).toBe('cancelled');
+    expect(cancelled.offerId).toBe('offer-1');
+    expect(cancelled.firstPaymentIntentId).toBe(intent.paymentIntent.id);
     expect(cancelled.accessEndsAt.toISOString()).toBe(
       '2027-02-01T00:00:00.000Z',
     );
+    await expect(
+      billing.upsertSubscription({
+        accountId: user.id,
+        provider: 'lava',
+        providerSubscriptionId: 'lava-sub-2',
+        status: 'active',
+      }),
+    ).rejects.toThrow();
     expect(await count('billing_subscriptions')).toBe(1);
   });
 
@@ -364,6 +598,62 @@ describe('billing ledger — M3-01', () => {
         amountMinor: 10000,
         currency: 'RUB',
         paidAt: PAID_AT,
+      }),
+    ).rejects.toThrow();
+
+    await expect(
+      billing.recordPayment({
+        accountId: user.id,
+        provider: 'lava',
+        amountMinor: 10000,
+        currency: 'RUB',
+        paidAt: PAID_AT,
+      }),
+    ).rejects.toThrow();
+    await expect(
+      billing.recordPaidPeriod({
+        accountId: user.id,
+        startAt: PAID_AT,
+        endAt: new Date('2027-01-31T00:00:00.000Z'),
+      }),
+    ).rejects.toThrow();
+    await expect(
+      billing.recordPaidPeriod({
+        accountId: user.id,
+        paymentId: payment.payment.id,
+        renewalId: renewal.id,
+        startAt: PAID_AT,
+        endAt: new Date('2027-01-31T00:00:00.000Z'),
+      }),
+    ).rejects.toThrow();
+
+    const paidPeriod = await billing.recordPaidPeriod({
+      accountId: user.id,
+      paymentId: payment.payment.id,
+      startAt: PAID_AT,
+      endAt: new Date('2027-01-31T00:00:00.000Z'),
+    });
+    const repeatedPaidPeriod = await billing.recordPaidPeriod({
+      accountId: user.id,
+      paymentId: payment.payment.id,
+      startAt: new Date('2030-01-01T00:00:00.000Z'),
+      endAt: new Date('2030-01-31T00:00:00.000Z'),
+    });
+    expect(repeatedPaidPeriod.created).toBe(false);
+    expect(repeatedPaidPeriod.period.id).toBe(paidPeriod.period.id);
+
+    await expect(
+      paymentIntent(user.id, {
+        idempotencyKey: 'intent-invalid-amount',
+        providerPaymentIntentId: 'lava-intent-invalid-amount',
+        amountMinor: -1,
+      }),
+    ).rejects.toThrow();
+    await expect(
+      paymentIntent(user.id, {
+        idempotencyKey: 'intent-invalid-currency',
+        providerPaymentIntentId: 'lava-intent-invalid-currency',
+        currency: 'RUBB',
       }),
     ).rejects.toThrow();
   });
