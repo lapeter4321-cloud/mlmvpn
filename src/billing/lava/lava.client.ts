@@ -380,6 +380,7 @@ export class LavaClient {
 
   async searchPaymentIntents(
     query: string,
+    startingAfter?: string,
   ): Promise<LavaCallResult<LavaPage<LavaPaymentIntent>>> {
     const search = query.trim();
     if (!search) {
@@ -390,8 +391,14 @@ export class LavaClient {
         ),
       };
     }
+    const params = new URLSearchParams();
+    params.set('query', search);
+    params.set('limit', '50');
+    if (startingAfter) {
+      params.set('startingAfter', startingAfter);
+    }
     return this.getRead(
-      `/api/v1/payment-intents/search?query=${encodeURIComponent(search)}&limit=50`,
+      `/api/v1/payment-intents/search?${params.toString()}`,
       (value) => normalizePage(value, normalizePaymentIntent),
     );
   }

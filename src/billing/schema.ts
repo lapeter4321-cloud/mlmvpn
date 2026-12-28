@@ -409,6 +409,43 @@ export const integrationIncidents = pgTable(
   ],
 );
 
+/**
+ * Durable backoff/attempt state for reconciliation tasks. A task is keyed by
+ * a domain entity or incident id; blocked tasks are never retried blindly and
+ * remain visible through their integration incident.
+ */
+export const reconciliationTasks = pgTable(
+  'reconciliation_tasks',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    taskType: text('task_type').notNull(),
+    entityId: uuid('entity_id').notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    blocked: boolean('blocked').notNull().default(false),
+    nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }),
+    lastError: text('last_error'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex('reconciliation_tasks_entity_uq').on(
+      table.taskType,
+      table.entityId,
+    ),
+    index('reconciliation_tasks_due_idx').on(
+      table.taskType,
+      table.blocked,
+      table.nextAttemptAt,
+    ),
+    check(
+      'reconciliation_tasks_attempts_nonnegative',
+      sql`${table.attempts} >= 0`,
+    ),
+  ],
+);
+
 export const integrationIncidentHistory = pgTable(
   'integration_incident_history',
   {

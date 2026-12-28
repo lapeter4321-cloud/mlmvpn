@@ -1,5 +1,5 @@
 import { HttpException, Injectable } from '@nestjs/common';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, lte, or, sql } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service.js';
 import { ReferralService } from '../referrals/referrals.service.js';
 import { accountQualification } from '../referrals/schema.js';
@@ -17,6 +17,7 @@ import {
   billingPaymentIntents,
   billingRenewals,
   billingSubscriptions,
+  reconciliationTasks,
 } from './schema.js';
 
 function text(value: unknown): string | null {
@@ -50,6 +51,10 @@ function providerCurrency(intent: {
 }): string | null {
   return text(intent.amount?.currency);
 }
+
+const TASK_BACKOFF_BASE_MS = 60_000;
+const TASK_BACKOFF_MAX_MS = 60 * 60_000;
+const TASK_MAX_ATTEMPTS = 8;
 
 function mapPaymentType(
   type: LavaPaymentIntent['type'],
@@ -109,17 +114,40 @@ export class LavaReconciliationService {
   ) {}
 
   async reconcileUnknownPaymentIntents(limit = 20): Promise<number> {
-    const rows = await this.database.db
-      .select()
-      .from(billingPaymentIntents)
-      .where(
-        and(
-          eq(billingPaymentIntents.provider, 'lava'),
-          eq(billingPaymentIntents.status, 'unknown'),
-        ),
-      )
-      .orderBy(asc(billingPaymentIntents.createdAt))
-      .limit(limit);
+    const now = new Date();
+    const rows = (
+      await this.database.db
+        .select({ row: billingPaymentIntents })
+        .from(billingPaymentIntents)
+        .leftJoin(
+          reconciliationTasks,
+          and(
+            eq(reconciliationTasks.taskType, 'payment_intent'),
+            eq(reconciliationTasks.entityId, billingPaymentIntents.id),
+          ),
+        )
+        .where(
+          and(
+            eq(billingPaymentIntents.provider, 'lava'),
+            eq(billingPaymentIntents.status, 'unknown'),
+            or(
+              isNull(reconciliationTasks.id),
+              and(
+                eq(reconciliationTasks.blocked, false),
+                or(
+                  isNull(reconciliationTasks.nextAttemptAt),
+                  lte(reconciliationTasks.nextAttemptAt, now),
+                ),
+              ),
+            ),
+          ),
+        )
+        .orderBy(
+          sql`coalesce(${reconciliationTasks.nextAttemptAt}, ${billingPaymentIntents.createdAt})`,
+          asc(billingPaymentIntents.createdAt),
+        )
+        .limit(limit)
+    ).map((item) => item.row);
     let resolved = 0;
     for (const row of rows) {
       try {
@@ -135,6 +163,11 @@ export class LavaReconciliationService {
               'payment_intent_read_failed',
               { readStatus: read.status },
             );
+            await this.failTask(
+              'payment_intent',
+              row.id,
+              `payment_intent_read_failed:${read.status}`,
+            );
             continue;
           }
           providerIntent = read.data;
@@ -142,33 +175,69 @@ export class LavaReconciliationService {
           providerIntent = await this.searchUnknownPaymentIntent(row);
         }
         if (!providerIntent) {
+          await this.failTask(
+            'payment_intent',
+            row.id,
+            'provider_payment_intent_unresolved',
+          );
           continue;
         }
         if (await this.applyProviderPaymentIntent(row, providerIntent)) {
+          await this.clearTask('payment_intent', row.id);
           resolved += 1;
+        } else {
+          await this.failTask(
+            'payment_intent',
+            row.id,
+            'provider_payment_intent_not_applied',
+          );
         }
       } catch (error) {
         if (!(error instanceof HttpException)) {
           throw error;
         }
         await this.paymentIntentIncident(row.id, row.accountId, error.message);
+        await this.failTask('payment_intent', row.id, error.message);
       }
     }
     return resolved;
   }
 
   async reconcileUnknownRenewals(limit = 20): Promise<number> {
-    const rows = await this.database.db
-      .select()
-      .from(billingRenewals)
-      .where(
-        and(
-          eq(billingRenewals.provider, 'lava'),
-          eq(billingRenewals.status, 'unknown'),
-        ),
-      )
-      .orderBy(asc(billingRenewals.createdAt))
-      .limit(limit);
+    const now = new Date();
+    const rows = (
+      await this.database.db
+        .select({ row: billingRenewals })
+        .from(billingRenewals)
+        .leftJoin(
+          reconciliationTasks,
+          and(
+            eq(reconciliationTasks.taskType, 'renewal'),
+            eq(reconciliationTasks.entityId, billingRenewals.id),
+          ),
+        )
+        .where(
+          and(
+            eq(billingRenewals.provider, 'lava'),
+            eq(billingRenewals.status, 'unknown'),
+            or(
+              isNull(reconciliationTasks.id),
+              and(
+                eq(reconciliationTasks.blocked, false),
+                or(
+                  isNull(reconciliationTasks.nextAttemptAt),
+                  lte(reconciliationTasks.nextAttemptAt, now),
+                ),
+              ),
+            ),
+          ),
+        )
+        .orderBy(
+          sql`coalesce(${reconciliationTasks.nextAttemptAt}, ${billingRenewals.createdAt})`,
+          asc(billingRenewals.createdAt),
+        )
+        .limit(limit)
+    ).map((item) => item.row);
     let resolved = 0;
     for (const row of rows) {
       try {
@@ -180,11 +249,33 @@ export class LavaReconciliationService {
             { providerRenewalId: row.providerRenewalId, readStatus: read.status },
             row.accountId,
           );
+          await this.failTask(
+            'renewal',
+            row.id,
+            `renewal_read_failed:${read.status}`,
+          );
           continue;
         }
         const provider = read.data;
-        if (provider.status === 'NEW' || provider.status === 'PENDING' ||
-          provider.status === 'RETRYING') {
+        if (
+          provider.status === 'NEW' ||
+          provider.status === 'PENDING' ||
+          provider.status === 'RETRYING' ||
+          provider.status === 'UNKNOWN'
+        ) {
+          const task = await this.failTask(
+            'renewal',
+            row.id,
+            `provider_renewal_pending:${provider.status}`,
+          );
+          if (task.blocked) {
+            await this.renewalIncident(
+              row.id,
+              'renewal_reconciliation_timeout',
+              { providerRenewalId: row.providerRenewalId },
+              row.accountId,
+            );
+          }
           continue;
         }
         const subscription =
@@ -203,6 +294,11 @@ export class LavaReconciliationService {
             'renewal_subscription_not_found',
             { providerRenewalId: row.providerRenewalId },
             row.accountId,
+          );
+          await this.failTask(
+            'renewal',
+            row.id,
+            'renewal_subscription_not_found',
           );
           continue;
         }
@@ -226,6 +322,7 @@ export class LavaReconciliationService {
             },
             subscription.accountId,
           );
+          await this.failTask('renewal', row.id, 'renewal_amount_mismatch');
           continue;
         }
         const occurredAt =
@@ -245,6 +342,7 @@ export class LavaReconciliationService {
           occurredAt,
         });
         resolved += 1;
+        await this.clearTask('renewal', row.id);
         await this.resolveIncident(
           `lava:reconcile:renewal:${row.id}`,
           'provider_renewal_reconciled',
@@ -259,23 +357,47 @@ export class LavaReconciliationService {
           { providerRenewalId: row.providerRenewalId, message: error.message },
           row.accountId,
         );
+        await this.failTask('renewal', row.id, error.message);
       }
     }
     return resolved;
   }
 
   async reconcileUnknownSubscriptions(limit = 20): Promise<number> {
-    const rows = await this.database.db
-      .select()
-      .from(billingSubscriptions)
-      .where(
-        and(
-          eq(billingSubscriptions.provider, 'lava'),
-          eq(billingSubscriptions.status, 'unknown'),
-        ),
-      )
-      .orderBy(asc(billingSubscriptions.createdAt))
-      .limit(limit);
+    const now = new Date();
+    const rows = (
+      await this.database.db
+        .select({ row: billingSubscriptions })
+        .from(billingSubscriptions)
+        .leftJoin(
+          reconciliationTasks,
+          and(
+            eq(reconciliationTasks.taskType, 'subscription'),
+            eq(reconciliationTasks.entityId, billingSubscriptions.id),
+          ),
+        )
+        .where(
+          and(
+            eq(billingSubscriptions.provider, 'lava'),
+            eq(billingSubscriptions.status, 'unknown'),
+            or(
+              isNull(reconciliationTasks.id),
+              and(
+                eq(reconciliationTasks.blocked, false),
+                or(
+                  isNull(reconciliationTasks.nextAttemptAt),
+                  lte(reconciliationTasks.nextAttemptAt, now),
+                ),
+              ),
+            ),
+          ),
+        )
+        .orderBy(
+          sql`coalesce(${reconciliationTasks.nextAttemptAt}, ${billingSubscriptions.createdAt})`,
+          asc(billingSubscriptions.createdAt),
+        )
+        .limit(limit)
+    ).map((item) => item.row);
     let resolved = 0;
     for (const row of rows) {
       try {
@@ -288,13 +410,31 @@ export class LavaReconciliationService {
             'subscription_read_failed',
             { readStatus: read.status },
           );
+          await this.failTask(
+            'subscription',
+            row.id,
+            `subscription_read_failed:${read.status}`,
+          );
           continue;
         }
         if (read.data.status === 'UNKNOWN') {
+          const task = await this.failTask(
+            'subscription',
+            row.id,
+            'provider_subscription_unknown',
+          );
+          if (task.blocked) {
+            await this.subscriptionIncident(
+              row,
+              'subscription_reconciliation_timeout',
+              null,
+            );
+          }
           continue;
         }
         await this.syncSubscription(row, read.data);
         resolved += 1;
+        await this.clearTask('subscription', row.id);
         await this.resolveIncident(
           `lava:reconcile:subscription:${row.id}`,
           'provider_subscription_reconciled',
@@ -308,13 +448,18 @@ export class LavaReconciliationService {
           'subscription_apply_conflict',
           { message: error.message },
         );
+        await this.failTask('subscription', row.id, error.message);
       }
     }
     return resolved;
   }
 
   async reconcileCancellationIncidents(limit = 20): Promise<number> {
-    const open = await this.incidents.listOpen('subscription_cancel', limit);
+    const open = await this.incidents.listOpenDue(
+      'subscription_cancel',
+      'cancellation',
+      limit,
+    );
     let resolved = 0;
     for (const incident of open) {
       if (!incident.providerSubscriptionId) {
@@ -324,20 +469,83 @@ export class LavaReconciliationService {
         incident.providerSubscriptionId,
       );
       if (read.status !== 'success') {
+        await this.recordCancellationIncident(
+          incident,
+          'cancellation_read_failed',
+          { readStatus: read.status, kind: read.error.kind },
+        );
+        await this.failTask(
+          'cancellation',
+          incident.id,
+          `cancellation_read_failed:${read.status}`,
+        );
         continue;
       }
       const local = await this.billing.findSubscriptionByProviderSubscriptionId(
         'lava',
         incident.providerSubscriptionId,
       );
+      if (read.data.status === 'UNKNOWN') {
+        const task = await this.failTask(
+          'cancellation',
+          incident.id,
+          'provider_subscription_unknown',
+        );
+        if (task.blocked) {
+          await this.recordCancellationIncident(
+            incident,
+            'cancellation_reconciliation_timeout',
+            null,
+          );
+        }
+        continue;
+      }
       if (read.data.status === 'ACTIVE' && !date(read.data.cancelledAt)) {
         const retry = await this.lava.cancelSubscription(
           incident.providerSubscriptionId,
         );
         if (retry.status !== 'success') {
+          await this.recordCancellationIncident(
+            incident,
+            retry.status === 'unknown'
+              ? `cancel_retry_unknown:${retry.error.kind}`
+              : `cancel_retry_rejected:${retry.error.kind}`,
+            {
+              kind: retry.error.kind,
+              code: retry.error.code,
+              httpStatus: retry.error.httpStatus,
+              retryAfterSeconds: retry.error.retryAfterSeconds,
+            },
+          );
+          const task = await this.failTask(
+            'cancellation',
+            incident.id,
+            `cancel_retry_${retry.status}`,
+          );
+          if (task.blocked) {
+            await this.recordCancellationIncident(
+              incident,
+              'cancellation_retry_exhausted',
+              null,
+            );
+          }
           continue;
         }
-      } else if (local) {
+        const task = await this.failTask(
+          'cancellation',
+          incident.id,
+          'cancellation_confirmation_pending',
+        );
+        if (task.blocked) {
+          await this.recordCancellationIncident(
+            incident,
+            'cancellation_reconciliation_timeout',
+            null,
+          );
+        }
+        continue;
+      }
+      if (local) {
         await this.syncSubscription(local, read.data);
       }
       if (
@@ -349,6 +557,7 @@ export class LavaReconciliationService {
           incident.id,
           'lava_subscription_confirmation_read',
         );
+        await this.clearTask('cancellation', incident.id);
         resolved += 1;
       }
     }
@@ -356,8 +565,43 @@ export class LavaReconciliationService {
   }
 
   async reconcileDeletedAccountSubscriptions(limit = 20): Promise<number> {
-    const subscriptions =
-      await this.billing.findActiveSubscriptionsForDeletedAccounts(limit);
+    const now = new Date();
+    const subscriptions = (
+      await this.database.db
+        .select({ subscription: billingSubscriptions })
+        .from(billingSubscriptions)
+        .innerJoin(users, eq(users.id, billingSubscriptions.accountId))
+        .leftJoin(
+          reconciliationTasks,
+          and(
+            eq(reconciliationTasks.taskType, 'deleted_subscription'),
+            eq(reconciliationTasks.entityId, billingSubscriptions.id),
+          ),
+        )
+        .where(
+          and(
+            eq(billingSubscriptions.provider, 'lava'),
+            eq(billingSubscriptions.status, 'active'),
+            isNull(billingSubscriptions.cancelledAt),
+            eq(users.status, 'deleted'),
+            or(
+              isNull(reconciliationTasks.id),
+              and(
+                eq(reconciliationTasks.blocked, false),
+                or(
+                  isNull(reconciliationTasks.nextAttemptAt),
+                  lte(reconciliationTasks.nextAttemptAt, now),
+                ),
+              ),
+            ),
+          ),
+        )
+        .orderBy(
+          sql`coalesce(${reconciliationTasks.nextAttemptAt}, ${billingSubscriptions.createdAt})`,
+          asc(billingSubscriptions.createdAt),
+        )
+        .limit(limit)
+    ).map((item) => item.subscription);
     let reconciled = 0;
     for (const local of subscriptions) {
       const read = await this.lava.getSubscription(
@@ -367,8 +611,28 @@ export class LavaReconciliationService {
         await this.subscriptionIncident(
           local,
           'deleted_account_subscription_read_failed',
-          { readStatus: read.status },
+          { readStatus: read.status, kind: read.error.kind },
         );
+        await this.failTask(
+          'deleted_subscription',
+          local.id,
+          `deleted_account_subscription_read_failed:${read.status}`,
+        );
+        continue;
+      }
+      if (read.data.status === 'UNKNOWN') {
+        const task = await this.failTask(
+          'deleted_subscription',
+          local.id,
+          'provider_subscription_unknown',
+        );
+        if (task.blocked) {
+          await this.subscriptionIncident(
+            local,
+            'deleted_account_subscription_timeout',
+            null,
+          );
+        }
         continue;
       }
       if (read.data.status === 'ACTIVE' && !date(read.data.cancelledAt)) {
@@ -378,13 +642,52 @@ export class LavaReconciliationService {
         if (retry.status !== 'success') {
           await this.subscriptionIncident(
             local,
-            'deleted_account_cancel_retry_failed',
-            { retryStatus: retry.status },
+            `deleted_account_cancel_retry_${retry.status}`,
+            {
+              kind: retry.error.kind,
+              code: retry.error.code,
+              httpStatus: retry.error.httpStatus,
+              retryAfterSeconds: retry.error.retryAfterSeconds,
+            },
+          );
+          const task = await this.failTask(
+            'deleted_subscription',
+            local.id,
+            `deleted_account_cancel_retry_${retry.status}`,
+          );
+          if (task.blocked) {
+            await this.subscriptionIncident(
+              local,
+              'deleted_account_cancel_retry_exhausted',
+              null,
+            );
+          }
+          continue;
+        }
+        const task = await this.failTask(
+          'deleted_subscription',
+          local.id,
+          'deleted_cancellation_confirmation_pending',
+        );
+        if (task.blocked) {
+          await this.subscriptionIncident(
+            local,
+            'deleted_account_cancellation_confirmation_timeout',
+            null,
           );
         }
         continue;
       }
       await this.syncSubscription(local, read.data);
+      await this.clearTask('deleted_subscription', local.id);
+      await this.resolveIncident(
+        `lava:reconcile:subscription:${local.id}`,
+        'deleted_account_subscription_confirmed',
+      );
+      await this.resolveIncident(
+        `lava:subscription-cancel:${local.providerSubscriptionId}`,
+        'deleted_account_subscription_confirmed',
+      );
       reconciled += 1;
     }
     return reconciled;
@@ -417,60 +720,96 @@ export class LavaReconciliationService {
     row: typeof billingPaymentIntents.$inferSelect,
   ): Promise<LavaPaymentIntent | null> {
     const [account] = await this.database.db
-      .select({
-        billingEmail: users.billingEmail,
-        verifiedLoginEmail: users.verifiedLoginEmail,
-      })
+      .select({ billingEmail: users.billingEmail })
       .from(users)
       .where(eq(users.id, row.accountId));
-    const email = account?.billingEmail ?? account?.verifiedLoginEmail;
+    const email = account?.billingEmail;
     if (!email) {
       await this.paymentIntentIncident(
         row.id,
         row.accountId,
-        'account_has_no_email_for_search',
-      );
-      return null;
-    }
-    const search = await this.lava.searchPaymentIntents(email);
-    if (search.status !== 'success') {
-      await this.paymentIntentIncident(
-        row.id,
-        row.accountId,
-        'payment_intent_search_failed',
-        { searchStatus: search.status },
+        'account_has_no_billing_email_for_search',
       );
       return null;
     }
     const expected = new Date(row.createdAt.getTime() - 5 * 60_000);
+    const latest = new Date(row.createdAt.getTime() + 7 * 24 * 60 * 60_000);
     const candidates: LavaPaymentIntent[] = [];
-    for (const candidate of search.data.data) {
-      if (
-        candidate.buyerEmail?.toLowerCase() !== email.toLowerCase() ||
-        candidate.id === row.providerPaymentIntentId
-      ) {
-        continue;
-      }
-      const candidateMinor = providerAmountMinor(candidate);
-      const candidateCurrency = providerCurrency(candidate);
-      const providerCreatedAt = date(candidate.createdAt);
-      if (
-        candidateMinor !== row.amountMinor ||
-        candidateCurrency !== row.currency ||
-        mapPaymentType(candidate.type) !== row.type ||
-        (row.offerId !== null && candidate.productOfferId !== row.offerId) ||
-        (providerCreatedAt !== null && providerCreatedAt < expected)
-      ) {
-        continue;
-      }
-      const linked = await this.billing.findPaymentIntentByProviderPaymentIntentId(
-        'lava',
-        candidate.id,
+    let startingAfter: string | undefined;
+    for (let page = 0; page < 10; page += 1) {
+      const search = await this.lava.searchPaymentIntents(
+        email,
+        startingAfter,
       );
-      if (linked && linked.id !== row.id) {
-        continue;
+      if (search.status !== 'success') {
+        await this.paymentIntentIncident(
+          row.id,
+          row.accountId,
+          'payment_intent_search_failed',
+          { searchStatus: search.status, page },
+        );
+        return null;
       }
-      candidates.push(candidate);
+      for (const candidate of search.data.data) {
+        if (
+          candidate.buyerEmail?.toLowerCase() !== email.toLowerCase() ||
+          candidate.id === row.providerPaymentIntentId
+        ) {
+          continue;
+        }
+        const candidateMinor = providerAmountMinor(candidate);
+        const candidateCurrency = providerCurrency(candidate);
+        const providerCreatedAt = date(candidate.createdAt);
+        if (
+          candidateMinor !== row.amountMinor ||
+          candidateCurrency !== row.currency ||
+          mapPaymentType(candidate.type) !== row.type ||
+          (row.offerId !== null && candidate.productOfferId !== row.offerId) ||
+          (providerCreatedAt !== null &&
+            (providerCreatedAt < expected || providerCreatedAt > latest))
+        ) {
+          continue;
+        }
+        const linked =
+          await this.billing.findPaymentIntentByProviderPaymentIntentId(
+            'lava',
+            candidate.id,
+          );
+        if (linked && linked.id !== row.id) {
+          continue;
+        }
+        candidates.push(candidate);
+      }
+      if (!search.data.hasMore) {
+        startingAfter = undefined;
+        break;
+      }
+      startingAfter = search.data.data.at(-1)?.id;
+      if (!startingAfter) {
+        await this.paymentIntentIncident(
+          row.id,
+          row.accountId,
+          'payment_intent_search_cursor_missing',
+        );
+        return null;
+      }
+      if (page === 9) {
+        await this.paymentIntentIncident(
+          row.id,
+          row.accountId,
+          'payment_intent_search_truncated',
+          { pages: page + 1 },
+        );
+        return null;
+      }
+    }
+    if (startingAfter !== undefined) {
+      await this.paymentIntentIncident(
+        row.id,
+        row.accountId,
+        'payment_intent_search_truncated',
+      );
+      return null;
     }
     if (candidates.length !== 1) {
       await this.paymentIntentIncident(
@@ -699,6 +1038,87 @@ export class LavaReconciliationService {
       accountId: subscription.accountId,
       subscriptionId: subscription.id,
       providerSubscriptionId: subscription.providerSubscriptionId,
+      reason,
+      details,
+    });
+  }
+
+  private async clearTask(
+    taskType: string,
+    entityId: string,
+  ): Promise<void> {
+    await this.database.db
+      .delete(reconciliationTasks)
+      .where(
+        and(
+          eq(reconciliationTasks.taskType, taskType),
+          eq(reconciliationTasks.entityId, entityId),
+        ),
+      );
+  }
+
+  private async failTask(
+    taskType: string,
+    entityId: string,
+    error: string,
+    maxAttempts = TASK_MAX_ATTEMPTS,
+  ): Promise<{ blocked: boolean; attempts: number }> {
+    return this.database.db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select()
+        .from(reconciliationTasks)
+        .where(
+          and(
+            eq(reconciliationTasks.taskType, taskType),
+            eq(reconciliationTasks.entityId, entityId),
+          ),
+        )
+        .for('update');
+      if (existing?.blocked) {
+        return { blocked: true, attempts: existing.attempts };
+      }
+      const attempts = (existing?.attempts ?? 0) + 1;
+      const blocked = attempts >= maxAttempts;
+      const delay = Math.min(
+        TASK_BACKOFF_BASE_MS * 2 ** Math.min(attempts - 1, 10),
+        TASK_BACKOFF_MAX_MS,
+      );
+      const now = new Date();
+      const values = {
+        attempts,
+        blocked,
+        nextAttemptAt: blocked ? null : new Date(now.getTime() + delay),
+        lastError: error.slice(0, 500),
+        updatedAt: now,
+      };
+      if (existing) {
+        await tx
+          .update(reconciliationTasks)
+          .set(values)
+          .where(eq(reconciliationTasks.id, existing.id));
+      } else {
+        await tx.insert(reconciliationTasks).values({
+          taskType,
+          entityId,
+          ...values,
+        });
+      }
+      return { blocked, attempts };
+    });
+  }
+
+  private async recordCancellationIncident(
+    incident: { dedupeKey: string; accountId: string | null; subscriptionId: string | null; providerSubscriptionId: string | null },
+    reason: string,
+    details: unknown,
+  ): Promise<void> {
+    await this.incidents.record({
+      provider: 'lava',
+      type: 'subscription_cancel',
+      dedupeKey: incident.dedupeKey,
+      accountId: incident.accountId,
+      subscriptionId: incident.subscriptionId,
+      providerSubscriptionId: incident.providerSubscriptionId,
       reason,
       details,
     });

@@ -47,8 +47,10 @@ function providerError(kind = 'not_found') {
 function createFakeLavaClient() {
   const paymentIntents = new Map();
   const renewals = new Map();
+  const renewalResults = new Map();
   const subscriptions = new Map();
   const searchResults = [];
+  const searchPages = [];
   const calls = {
     getPaymentIntent: [],
     searchPaymentIntents: [],
@@ -60,8 +62,10 @@ function createFakeLavaClient() {
   return {
     paymentIntents,
     renewals,
+    renewalResults,
     subscriptions,
     searchResults,
+    searchPages,
     calls,
     setCancelResult(value) {
       cancelResult = value;
@@ -73,8 +77,15 @@ function createFakeLavaClient() {
         ? { status: 'success', data: value }
         : { status: 'rejected', error: providerError() };
     },
-    async searchPaymentIntents(query) {
+    async searchPaymentIntents(query, startingAfter) {
       calls.searchPaymentIntents.push(query);
+      if (searchPages.length > 0) {
+        const page = startingAfter ? 1 : 0;
+        return {
+          status: 'success',
+          data: searchPages[Math.min(page, searchPages.length - 1)],
+        };
+      }
       return {
         status: 'success',
         data: { data: searchResults, hasMore: false },
@@ -82,6 +93,9 @@ function createFakeLavaClient() {
     },
     async getRenewal(id) {
       calls.getRenewal.push(id);
+      if (renewalResults.has(id)) {
+        return renewalResults.get(id);
+      }
       const value = renewals.get(id);
       return value
         ? { status: 'success', data: value }
@@ -239,11 +253,15 @@ describe('billing worker, reconciliation and incidents — M3-06', () => {
 
   beforeEach(async () => {
     await truncateAuthTables(dbService.pool);
-    await dbService.pool.query('TRUNCATE TABLE webhook_events CASCADE');
+    await dbService.pool.query(
+      'TRUNCATE TABLE webhook_events, reconciliation_tasks CASCADE',
+    );
     fakeLava.paymentIntents.clear();
     fakeLava.renewals.clear();
+    fakeLava.renewalResults.clear();
     fakeLava.subscriptions.clear();
     fakeLava.searchResults.length = 0;
+    fakeLava.searchPages.length = 0;
     for (const values of Object.values(fakeLava.calls)) {
       values.length = 0;
     }
@@ -357,6 +375,33 @@ describe('billing worker, reconciliation and incidents — M3-06', () => {
         )
       ).rows[0].count,
     ).toBe(1);
+
+    await dbService.pool.query(
+      'UPDATE webhook_events SET processed_at = NULL, next_processing_at = NULL',
+    );
+    const replay = await worker.processWebhookInbox(10);
+    expect(replay.inboxHandled).toBe(1);
+    expect(
+      (
+        await dbService.pool.query(
+          'SELECT count(*)::int AS count FROM billing_payments',
+        )
+      ).rows[0].count,
+    ).toBe(1);
+    expect(
+      (
+        await dbService.pool.query(
+          'SELECT count(*)::int AS count FROM billing_paid_periods',
+        )
+      ).rows[0].count,
+    ).toBe(1);
+    expect(
+      (
+        await dbService.pool.query(
+          'SELECT count(*)::int AS count FROM billing_financial_events',
+        )
+      ).rows[0].count,
+    ).toBe(1);
   });
 
   test('renewal success starts a period at the provider processed timestamp', async () => {
@@ -426,6 +471,14 @@ describe('billing worker, reconciliation and incidents — M3-06', () => {
     const paymentIntent = await intent(user, {
       providerPaymentIntentId: 'lava-worker-payment-failed',
     });
+    fakeLava.paymentIntents.set(
+      'lava-worker-payment-failed',
+      providerPaymentIntent({
+        id: 'lava-worker-payment-failed',
+        status: 'FAILED',
+        amount: { currency: 'RUB', total: 1000 },
+      }),
+    );
     const event = envelope('payment.failed', {
       id: 'lava-worker-payment-failed',
       type: 'ONE_TIME',
@@ -448,6 +501,103 @@ describe('billing worker, reconciliation and incidents — M3-06', () => {
     ).toBe(0);
   });
 
+  test('payment.failed delivered before success consults provider state and applies the completed payment', async () => {
+    const user = await account('worker-order@example.test');
+    const paymentIntent = await intent(user, {
+      providerPaymentIntentId: 'lava-worker-order',
+    });
+    fakeLava.paymentIntents.set(
+      'lava-worker-order',
+      providerPaymentIntent({
+        id: 'lava-worker-order',
+        status: 'COMPLETED',
+        amount: { currency: 'RUB', total: 1000 },
+        processedAt: T0.toISOString(),
+      }),
+    );
+    await storeEvent(
+      envelope('payment.failed', {
+        id: 'lava-worker-order',
+        type: 'ONE_TIME',
+        status: 'FAILED',
+        amount: { currency: 'RUB', total: 1000 },
+      }),
+    );
+    const result = await worker.processWebhookInbox(10);
+    expect(result.inboxHandled).toBe(1);
+    const row = await dbService.pool.query(
+      'SELECT status FROM billing_payment_intents WHERE id = $1',
+      [paymentIntent.id],
+    );
+    expect(row.rows[0].status).toBe('completed');
+    expect(
+      (
+        await dbService.pool.query(
+          'SELECT count(*)::int AS count FROM billing_paid_periods',
+        )
+      ).rows[0].count,
+    ).toBe(1);
+  });
+
+  test('renewal webhook missing subscription correlation stays pending, retries read, then succeeds', async () => {
+    const user = await account('worker-renewal-retry@example.test');
+    await billing.upsertSubscription({
+      accountId: user.id,
+      provider: 'lava',
+      providerSubscriptionId: 'lava-renewal-retry-sub',
+      status: 'active',
+    });
+    fakeLava.renewalResults.set('lava-renewal-retry', {
+      status: 'unknown',
+      error: providerError('network'),
+    });
+    await storeEvent(
+      envelope('subscription.recurring.payment.success', {
+        id: 'lava-renewal-retry',
+        status: 'COMPLETED',
+        amount: { currency: 'RUB', total: 1500 },
+        attempts: { count: 1, max: 3 },
+      }),
+    );
+    const first = await worker.processWebhookInbox(10);
+    expect(first).toEqual({
+      inboxHandled: 0,
+      inboxIncidents: 0,
+      inboxRetried: 1,
+    });
+    let event = await dbService.pool.query(
+      'SELECT processed_at, next_processing_at, processing_attempts FROM webhook_events',
+    );
+    expect(event.rows[0].processed_at).toBeNull();
+    expect(event.rows[0].next_processing_at).not.toBeNull();
+    expect(event.rows[0].processing_attempts).toBe(1);
+
+    fakeLava.renewalResults.set('lava-renewal-retry', {
+      status: 'success',
+      data: providerRenewal({
+        id: 'lava-renewal-retry',
+        subscriptionId: 'lava-renewal-retry-sub',
+        amount: { currency: 'RUB', total: 1500 },
+        processedAt: T0.toISOString(),
+      }),
+    });
+    await dbService.pool.query(
+      `UPDATE webhook_events
+       SET next_processing_at = now() - interval '1 second'`,
+    );
+    const second = await worker.processWebhookInbox(10);
+    expect(second.inboxHandled).toBe(1);
+    event = await dbService.pool.query(
+      'SELECT processed_at, processing_attempts FROM webhook_events',
+    );
+    expect(event.rows[0].processed_at).not.toBeNull();
+    expect(event.rows[0].processing_attempts).toBe(2);
+    const period = await dbService.pool.query(
+      'SELECT start_at FROM billing_paid_periods',
+    );
+    expect(period.rows[0].start_at.toISOString()).toBe(T0.toISOString());
+  });
+
   test('chargeback.initiated is recorded without cancelling the period', async () => {
     const paid = await paidPeriod('worker-chargeback@example.test');
     const event = envelope('chargeback.initiated', {
@@ -466,6 +616,53 @@ describe('billing worker, reconciliation and incidents — M3-06', () => {
       "SELECT type FROM billing_financial_events WHERE type = 'chargeback_initiated'",
     );
     expect(financial.rows).toHaveLength(1);
+  });
+
+  test('refund delivered before the payment is confirmed stays pending until the period exists', async () => {
+    const user = await account('worker-refund-order@example.test');
+    const paymentIntent = await intent(user, {
+      providerPaymentIntentId: 'lava-worker-refund-order',
+    });
+    const event = await storeEvent(
+      envelope('refund.success', {
+        id: 'lava-refund-order',
+        paymentIntentId: 'lava-worker-refund-order',
+        type: 'FULL',
+        createdAt: '2026-12-01T00:00:00.000Z',
+        amount: { currency: 'RUB', total: 1000 },
+      }),
+    );
+    const first = await worker.processWebhookInbox(10);
+    expect(first.inboxRetried).toBe(1);
+    let row = await dbService.pool.query(
+      'SELECT processed_at FROM webhook_events WHERE id = $1',
+      [event.id],
+    );
+    expect(row.rows[0].processed_at).toBeNull();
+    const paid = await periods.confirmManualPayment({
+      accountId: user.id,
+      provider: 'lava',
+      paymentIntentId: paymentIntent.id,
+      amountMinor: paymentIntent.amountMinor,
+      currency: paymentIntent.currency,
+      paidAt: T0,
+    });
+    await dbService.pool.query(
+      `UPDATE webhook_events SET next_processing_at = now() - interval '1 second' WHERE id = $1`,
+      [event.id],
+    );
+    const second = await worker.processWebhookInbox(10);
+    expect(second.inboxHandled).toBe(1);
+    row = await dbService.pool.query(
+      'SELECT processed_at FROM webhook_events WHERE id = $1',
+      [event.id],
+    );
+    expect(row.rows[0].processed_at).not.toBeNull();
+    const period = await dbService.pool.query(
+      'SELECT status FROM billing_paid_periods WHERE id = $1',
+      [paid.period.id],
+    );
+    expect(period.rows[0].status).toBe('cancelled');
   });
 
   test('refund.success before period start cancels the period through the adjustment service', async () => {
@@ -493,6 +690,7 @@ describe('billing worker, reconciliation and incidents — M3-06', () => {
 
   test('unknown payment intent is found by provider search, linked and completed without a create retry', async () => {
     const user = await account('worker-search@example.test');
+    await usersRepository.setBillingEmail(user.id, 'worker-search@example.test');
     const paymentIntent = await intent(user, {
       providerPaymentIntentId: null,
       status: 'unknown',
@@ -669,6 +867,11 @@ describe('billing worker, reconciliation and incidents — M3-06', () => {
         cancelledAt: '2026-12-20T00:00:00.000Z',
       }),
     );
+    await dbService.pool.query(
+      `UPDATE reconciliation_tasks
+       SET next_attempt_at = now() - interval '1 second'
+       WHERE task_type = 'deleted_subscription'`,
+    );
     await reconciliation.reconcileDeletedAccountSubscriptions(10);
     local = await dbService.pool.query(
       'SELECT status, cancelled_at FROM billing_subscriptions WHERE id = $1',
@@ -678,6 +881,189 @@ describe('billing worker, reconciliation and incidents — M3-06', () => {
     expect(local.rows[0].cancelled_at.toISOString()).toBe(
       '2026-12-20T00:00:00.000Z',
     );
+  });
+
+  test('deleted-account cancellation rejection is recorded and backed off instead of hammering Lava', async () => {
+    const user = await account('worker-deleted-rejected@example.test');
+    await billing.upsertSubscription({
+      accountId: user.id,
+      provider: 'lava',
+      providerSubscriptionId: 'lava-deleted-rejected',
+      status: 'active',
+    });
+    await dbService.pool.query(
+      "UPDATE users SET status = 'deleted' WHERE id = $1",
+      [user.id],
+    );
+    fakeLava.subscriptions.set(
+      'lava-deleted-rejected',
+      providerSubscription({ id: 'lava-deleted-rejected', status: 'ACTIVE' }),
+    );
+    fakeLava.setCancelResult({
+      status: 'rejected',
+      error: providerError('forbidden'),
+    });
+    await reconciliation.reconcileDeletedAccountSubscriptions(10);
+    const firstCalls = {
+      get: fakeLava.calls.getSubscription.length,
+      cancel: fakeLava.calls.cancelSubscription.length,
+    };
+    const incident = await dbService.pool.query(
+      "SELECT status, reason FROM integration_incidents WHERE type = 'subscription_reconciliation'",
+    );
+    expect(incident.rows[0].status).toBe('open');
+    expect(incident.rows[0].reason).toMatch(/deleted_account_cancel_retry_rejected/);
+    await reconciliation.reconcileDeletedAccountSubscriptions(10);
+    expect({
+      get: fakeLava.calls.getSubscription.length,
+      cancel: fakeLava.calls.cancelSubscription.length,
+    }).toEqual(firstCalls);
+  });
+
+  test('search ambiguity becomes an incident while multi-page search resolves a unique match', async () => {
+    const ambiguous = await account('worker-search-ambiguous@example.test');
+    await usersRepository.setBillingEmail(
+      ambiguous.id,
+      'worker-search-ambiguous@example.test',
+    );
+    await intent(ambiguous, {
+      providerPaymentIntentId: null,
+      status: 'unknown',
+      type: 'one_time',
+    });
+    for (const id of ['lava-search-a', 'lava-search-b']) {
+      fakeLava.searchResults.push(
+        providerPaymentIntent({
+          id,
+          buyerEmail: 'worker-search-ambiguous@example.test',
+          productOfferId: 'offer-1',
+          createdAt: new Date().toISOString(),
+          processedAt: new Date().toISOString(),
+        }),
+      );
+    }
+    await reconciliation.reconcileUnknownPaymentIntents(10);
+    const incident = await dbService.pool.query(
+      "SELECT reason FROM integration_incidents WHERE type = 'payment_intent_reconciliation'",
+    );
+    expect(incident.rows[0].reason).toBe(
+      'payment_intent_search_ambiguous',
+    );
+
+    const paginated = await account('worker-search-paginated@example.test');
+    await usersRepository.setBillingEmail(
+      paginated.id,
+      'worker-search-paginated@example.test',
+    );
+    const paymentIntent = await intent(paginated, {
+      providerPaymentIntentId: null,
+      status: 'unknown',
+      type: 'one_time',
+    });
+    fakeLava.searchPages.push(
+      {
+        data: [
+          providerPaymentIntent({
+            id: 'lava-search-page-1',
+            buyerEmail: 'worker-search-paginated@example.test',
+            productOfferId: 'other-offer',
+            createdAt: new Date().toISOString(),
+            processedAt: new Date().toISOString(),
+          }),
+        ],
+        hasMore: true,
+      },
+      {
+        data: [
+          providerPaymentIntent({
+            id: 'lava-search-page-2',
+            buyerEmail: 'worker-search-paginated@example.test',
+            productOfferId: 'offer-1',
+            createdAt: new Date().toISOString(),
+            processedAt: new Date().toISOString(),
+          }),
+        ],
+        hasMore: false,
+      },
+    );
+    await dbService.pool.query(
+      "UPDATE billing_payment_intents SET created_at = now() WHERE id = $1",
+      [paymentIntent.id],
+    );
+    const resolved = await reconciliation.reconcileUnknownPaymentIntents(10);
+    expect(resolved).toBe(1);
+    const row = await dbService.pool.query(
+      'SELECT provider_payment_intent_id, status FROM billing_payment_intents WHERE id = $1',
+      [paymentIntent.id],
+    );
+    expect(row.rows[0]).toEqual({
+      provider_payment_intent_id: 'lava-search-page-2',
+      status: 'completed',
+    });
+  });
+
+  test('invalid stored envelope becomes a durable incident and is consumed, not looped', async () => {
+    const event = await storeEvent(
+      envelope('payment.success', {
+        id: 'lava-invalid-envelope',
+        type: 'ONE_TIME',
+        status: 'COMPLETED',
+        amount: { currency: 'RUB', total: 1000 },
+      }),
+    );
+    expect(event.id).toBeTruthy();
+    await dbService.pool.query(
+      'UPDATE webhook_events SET normalized_event = NULL, payload = NULL WHERE id = $1',
+      [event.id],
+    );
+    const result = await worker.processWebhookInbox(10);
+    expect(result.inboxIncidents).toBe(1);
+    const row = await dbService.pool.query(
+      'SELECT processed_at FROM webhook_events WHERE id = $1',
+      [event.id],
+    );
+    expect(row.rows[0].processed_at).not.toBeNull();
+    const incident = await dbService.pool.query(
+      "SELECT reason FROM integration_incidents WHERE type = 'webhook_processing'",
+    );
+    expect(incident.rows[0].reason).toBe('invalid_stored_envelope');
+  });
+
+  test('transient event failures stop after the attempt cap and become an incident', async () => {
+    const user = await account('worker-attempt-cap@example.test');
+    await billing.upsertSubscription({
+      accountId: user.id,
+      provider: 'lava',
+      providerSubscriptionId: 'lava-attempt-cap-sub',
+      status: 'active',
+    });
+    fakeLava.renewalResults.set('lava-attempt-cap', {
+      status: 'unknown',
+      error: providerError('network'),
+    });
+    const event = await storeEvent(
+      envelope('subscription.recurring.payment.success', {
+        id: 'lava-attempt-cap',
+        status: 'COMPLETED',
+        amount: { currency: 'RUB', total: 1500 },
+      }),
+    );
+    await dbService.pool.query(
+      'UPDATE webhook_events SET processing_attempts = 9, next_processing_at = NULL WHERE id = $1',
+      [event.id],
+    );
+    const result = await worker.processWebhookInbox(10);
+    expect(result.inboxIncidents).toBe(1);
+    const row = await dbService.pool.query(
+      'SELECT processed_at, processing_attempts FROM webhook_events WHERE id = $1',
+      [event.id],
+    );
+    expect(row.rows[0].processed_at).not.toBeNull();
+    expect(row.rows[0].processing_attempts).toBe(10);
+    const incident = await dbService.pool.query(
+      "SELECT reason FROM integration_incidents WHERE type = 'webhook_processing'",
+    );
+    expect(incident.rows[0].reason).toBe('processing_attempts_exhausted');
   });
 
   test('expired paid-active qualification is recalculated even without a new funding event', async () => {
@@ -812,5 +1198,14 @@ describe('billing worker, reconciliation and incidents — M3-06', () => {
       status: 'unknown',
       provider_payment_intent_id: 'lava-unknown-read-fail',
     });
+    await reconciliation.reconcileUnknownPaymentIntents(10);
+    expect(fakeLava.calls.getPaymentIntent).toEqual(['lava-unknown-read-fail']);
+    const task = await dbService.pool.query(
+      "SELECT attempts, blocked, next_attempt_at FROM reconciliation_tasks WHERE task_type = 'payment_intent'",
+    );
+    expect(task.rows).toHaveLength(1);
+    expect(task.rows[0].attempts).toBe(1);
+    expect(task.rows[0].blocked).toBe(false);
+    expect(task.rows[0].next_attempt_at).not.toBeNull();
   });
 });

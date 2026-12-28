@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import type { Database } from '../db/database.service.js';
 import { DatabaseService } from '../db/database.service.js';
 import { users } from '../users/schema.js';
@@ -768,6 +768,26 @@ export class BillingRepository {
     return row;
   }
 
+  async findPaymentByPaymentIntentId(
+    paymentIntentId: string,
+  ): Promise<typeof billingPayments.$inferSelect | undefined> {
+    const [row] = await this.database.db
+      .select()
+      .from(billingPayments)
+      .where(eq(billingPayments.paymentIntentId, paymentIntentId));
+    return row;
+  }
+
+  async findPaidPeriodByPaymentId(
+    paymentId: string,
+  ): Promise<typeof billingPaidPeriods.$inferSelect | undefined> {
+    const [row] = await this.database.db
+      .select()
+      .from(billingPaidPeriods)
+      .where(eq(billingPaidPeriods.paymentId, paymentId));
+    return row;
+  }
+
   async findPaymentByPaymentIntentIdInTransaction(
     tx: BillingTransaction,
     paymentIntentId: string,
@@ -860,6 +880,7 @@ export class BillingRepository {
         and(
           eq(billingSubscriptions.provider, 'lava'),
           eq(billingSubscriptions.status, 'active'),
+          isNull(billingSubscriptions.cancelledAt),
           eq(users.status, 'deleted'),
         ),
       )

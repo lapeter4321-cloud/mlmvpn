@@ -1,10 +1,11 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, lte, or, sql } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service.js';
 import type { BillingTransaction } from './billing.repository.js';
 import {
   integrationIncidentHistory,
   integrationIncidents,
+  reconciliationTasks,
 } from './schema.js';
 
 export interface RecordIntegrationIncidentInput {
@@ -108,6 +109,50 @@ export class IntegrationIncidentService {
       .where(and(...conditions))
       .orderBy(integrationIncidents.createdAt)
       .limit(limit);
+  }
+
+  /**
+   * Open incidents whose reconciliation task is absent, unblocked and due.
+   * Task scheduling prevents a stuck incident from starving newer work.
+   */
+  async listOpenDue(
+    type: string,
+    taskType: string,
+    limit = 100,
+  ): Promise<IncidentRow[]> {
+    const now = new Date();
+    const rows = await this.database.db
+      .select({ incident: integrationIncidents })
+      .from(integrationIncidents)
+      .leftJoin(
+        reconciliationTasks,
+        and(
+          eq(reconciliationTasks.taskType, taskType),
+          eq(reconciliationTasks.entityId, integrationIncidents.id),
+        ),
+      )
+      .where(
+        and(
+          eq(integrationIncidents.status, 'open'),
+          eq(integrationIncidents.type, type),
+          or(
+            isNull(reconciliationTasks.id),
+            and(
+              eq(reconciliationTasks.blocked, false),
+              or(
+                isNull(reconciliationTasks.nextAttemptAt),
+                lte(reconciliationTasks.nextAttemptAt, now),
+              ),
+            ),
+          ),
+        ),
+      )
+      .orderBy(
+        sql`coalesce(${reconciliationTasks.nextAttemptAt}, ${integrationIncidents.createdAt})`,
+        asc(integrationIncidents.createdAt),
+      )
+      .limit(limit);
+    return rows.map((row) => row.incident);
   }
 
   async findById(id: string): Promise<IncidentRow | undefined> {

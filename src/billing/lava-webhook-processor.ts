@@ -1,7 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import type { LavaWebhookEnvelope } from './lava-webhook.service.js';
 import { LavaClient } from './lava/lava.client.js';
-import type { LavaSubscription } from './lava/lava.types.js';
+import type {
+  LavaCallResult,
+  LavaSubscription,
+} from './lava/lava.types.js';
 import { BillingAdjustmentService } from './billing-adjustment.service.js';
 import { BillingRepository } from './billing.repository.js';
 import { toMinorUnits } from './money.js';
@@ -38,6 +41,23 @@ function date(value: unknown): Date | null {
   }
   const parsed = new Date(value);
   return Number.isFinite(parsed.getTime()) ? parsed : null;
+}
+
+function transientProviderRead(
+  result: LavaCallResult<unknown>,
+): boolean {
+  if (result.status === 'unknown') {
+    return true;
+  }
+  if (result.status !== 'rejected') {
+    return false;
+  }
+  return (
+    result.error.kind === 'not_found' ||
+    result.error.kind === 'rate_limited' ||
+    result.error.kind === 'unavailable' ||
+    result.error.kind === 'network'
+  );
 }
 
 function amountMinor(value: unknown): number | null {
@@ -110,7 +130,7 @@ export class LavaWebhookProcessor {
         await this.paymentSuccess(envelope, object);
         return;
       case 'payment.failed':
-        await this.paymentFailed(object);
+        await this.paymentFailed(envelope, object);
         return;
       case 'subscription.recurring.payment.success':
         await this.renewal(envelope, object, 'succeeded');
@@ -230,6 +250,7 @@ export class LavaWebhookProcessor {
   }
 
   private async paymentFailed(
+    envelope: LavaWebhookEnvelope,
     object: Record<string, unknown>,
   ): Promise<void> {
     const providerIntentId = text(object.id);
@@ -245,7 +266,35 @@ export class LavaWebhookProcessor {
         providerPaymentIntentId: providerIntentId,
       });
     }
-    await this.billing.updatePaymentIntent(intent.id, { status: 'failed' });
+    const read = await this.lava.getPaymentIntent(providerIntentId);
+    if (read.status !== 'success') {
+      if (transientProviderRead(read)) {
+        throw new Error('payment_intent_state_not_available_yet');
+      }
+      throw new WebhookProcessingIncident('payment_intent_read_failed', {
+        providerPaymentIntentId: providerIntentId,
+        readStatus: read.status,
+        kind: read.error.kind,
+      });
+    }
+    if (read.data.status === 'COMPLETED') {
+      await this.paymentSuccess(envelope, {
+        id: read.data.id,
+        subscriptionId: read.data.subscriptionId,
+        amount: read.data.amount,
+        processedAt: read.data.processedAt,
+      });
+      return;
+    }
+    if (read.data.status === 'FAILED' || read.data.status === 'CANCELLED') {
+      await this.billing.updatePaymentIntent(intent.id, {
+        status: read.data.status === 'FAILED' ? 'failed' : 'cancelled',
+      });
+      return;
+    }
+    // A failure event arriving before Lava has settled the intent must not
+    // terminally close it; keep the inbox row pending for a later read.
+    throw new Error('payment_intent_state_not_settled_yet');
   }
 
   private async renewal(
@@ -264,9 +313,13 @@ export class LavaWebhookProcessor {
     if (!providerSubscriptionId || !occurredAt) {
       const read = await this.lava.getRenewal(providerRenewalId);
       if (read.status !== 'success') {
+        if (transientProviderRead(read)) {
+          throw new Error('renewal_provider_state_not_available_yet');
+        }
         throw new WebhookProcessingIncident('renewal_read_failed', {
           providerRenewalId,
           readStatus: read.status,
+          kind: read.error.kind,
         });
       }
       providerSubscriptionId ??= read.data.subscriptionId;
@@ -275,9 +328,9 @@ export class LavaWebhookProcessor {
       occurredAt ??= date(read.data.processedAt) ?? date(read.data.createdAt);
     }
     if (!providerSubscriptionId) {
-      throw new WebhookProcessingIncident('renewal_subscription_missing', {
-        providerRenewalId,
-      });
+      // The provider may publish the subscription correlation a little later.
+      // Keep the event pending so the worker can retry the read.
+      throw new Error('renewal_subscription_not_published_yet');
     }
     const subscription =
       await this.billing.findSubscriptionByProviderSubscriptionId(
@@ -292,10 +345,13 @@ export class LavaWebhookProcessor {
     }
     const rechargedMinor = amountMinor(providerAmount);
     const rechargedCurrency = currency(providerAmount);
-    if (!rechargedMinor || !rechargedCurrency || !occurredAt) {
-      throw new WebhookProcessingIncident('renewal_amount_or_time_missing', {
+    if (!rechargedMinor || !rechargedCurrency) {
+      throw new WebhookProcessingIncident('renewal_amount_missing', {
         providerRenewalId,
       });
+    }
+    if (!occurredAt) {
+      throw new Error('renewal_time_not_available_yet');
     }
     await this.periods.applyRecurringRenewal({
       accountId: subscription.accountId,
@@ -378,6 +434,21 @@ export class LavaWebhookProcessor {
     if (!occurredAt) {
       throw new WebhookProcessingIncident('refund_time_missing');
     }
+    const intent = await this.billing.findPaymentIntentByProviderPaymentIntentId(
+      'lava',
+      providerPaymentIntentId,
+    );
+    const payment = intent
+      ? await this.billing.findPaymentByPaymentIntentId(intent.id)
+      : undefined;
+    const period = payment
+      ? await this.billing.findPaidPeriodByPaymentId(payment.id)
+      : undefined;
+    if (!intent || !payment || !period) {
+      // Refunds can be delivered before the payment event. Keep the event
+      // pending and retry rather than consuming it with no period to cancel.
+      throw new Error('refund_payment_not_recorded_yet');
+    }
     await this.adjustments.applyRefundEvent({
       provider: 'lava',
       providerPaymentIntentId,
@@ -398,6 +469,16 @@ export class LavaWebhookProcessor {
     const occurredAt = date(object.createdAt) ?? date(envelope.createdAt);
     if (!occurredAt) {
       throw new WebhookProcessingIncident('chargeback_time_missing');
+    }
+    const intent = await this.billing.findPaymentIntentByProviderPaymentIntentId(
+      'lava',
+      providerPaymentIntentId,
+    );
+    const payment = intent
+      ? await this.billing.findPaymentByPaymentIntentId(intent.id)
+      : undefined;
+    if (!intent || !payment) {
+      throw new Error('chargeback_payment_not_recorded_yet');
     }
     await this.adjustments.applyChargebackEvent({
       provider: 'lava',
