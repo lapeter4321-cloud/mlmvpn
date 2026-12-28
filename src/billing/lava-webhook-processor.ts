@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
+import { and, eq } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service.js';
 import type { LavaWebhookEnvelope } from './lava-webhook.service.js';
 import { LavaClient } from './lava/lava.client.js';
@@ -10,7 +11,7 @@ import { BillingAdjustmentService } from './billing-adjustment.service.js';
 import { BillingRepository } from './billing.repository.js';
 import { toMinorUnits } from './money.js';
 import { PaidPeriodService } from './paid-period.service.js';
-import { webhookEvents } from './schema.js';
+import { reconciliationTasks, webhookEvents } from './schema.js';
 
 type WebhookEvent = typeof webhookEvents.$inferSelect;
 
@@ -249,6 +250,8 @@ export class LavaWebhookProcessor {
           }
         : {}),
     });
+    await this.clearTask('payment_intent', intent.id);
+    await this.clearTask('payment_intent_pending', intent.id);
   }
 
   private async paymentFailed(
@@ -310,6 +313,8 @@ export class LavaWebhookProcessor {
           occurredAt,
         });
       });
+      await this.clearTask('payment_intent', intent.id);
+      await this.clearTask('payment_intent_pending', intent.id);
       return;
     }
     // A failure event arriving before Lava has settled the intent must not
@@ -387,6 +392,7 @@ export class LavaWebhookProcessor {
           : 1,
       occurredAt,
     });
+    await this.clearTask('missed_renewal', subscription.id);
   }
 
   private async subscriptionEvent(
@@ -425,7 +431,7 @@ export class LavaWebhookProcessor {
       eventAmount !== null && eventCurrency !== null
         ? { amountMinor: eventAmount, currency: eventCurrency }
         : {};
-    const eventType =
+    const eventType: 'subscription_expired' | 'subscription_cancelled' =
       envelope.eventType === 'subscription.expired'
         ? 'subscription_expired'
         : 'subscription_cancelled';
@@ -433,38 +439,50 @@ export class LavaWebhookProcessor {
       (envelope.eventType === 'subscription.cancelled'
         ? date(object.cancelledAt) ?? date(envelope.createdAt)
         : date(envelope.createdAt)) ?? new Date();
-    await this.database.db.transaction(async (tx) => {
-      await this.billing.upsertSubscriptionInTransaction(tx, {
-        accountId: existing.accountId,
-        provider: existing.provider,
-        providerSubscriptionId,
-        offerId: existing.offerId,
-        firstPaymentIntentId: existing.firstPaymentIntentId,
-        status,
-        ...(date(object.accessEndsAt)
-          ? { accessEndsAt: date(object.accessEndsAt) }
-          : {}),
-        ...(nextChargeAt ? { nextChargeAt } : {}),
-        ...(envelope.eventType === 'subscription.cancelled' ||
-        envelope.eventType === 'subscription.expired' ||
-        (status === 'cancelled' && !nextChargeAt)
-          ? { nextChargeAt: null }
-          : {}),
-        ...(date(object.cancelledAt)
-          ? { cancelledAt: date(object.cancelledAt) }
-          : {}),
+    const eventInput = {
+      accountId: existing.accountId,
+      provider: existing.provider,
+      providerEventId: envelope.eventId,
+      dedupeKey: `lava:${eventType}:${existing.id}`,
+      type: eventType,
+      subscriptionId: existing.id,
+      ...amountPair,
+      occurredAt,
+    };
+    try {
+      await this.database.db.transaction(async (tx) => {
+        await this.billing.upsertSubscriptionInTransaction(tx, {
+          accountId: existing.accountId,
+          provider: existing.provider,
+          providerSubscriptionId,
+          offerId: existing.offerId,
+          firstPaymentIntentId: existing.firstPaymentIntentId,
+          status,
+          ...(date(object.accessEndsAt)
+            ? { accessEndsAt: date(object.accessEndsAt) }
+            : {}),
+          ...(nextChargeAt ? { nextChargeAt } : {}),
+          ...(envelope.eventType === 'subscription.cancelled' ||
+          envelope.eventType === 'subscription.expired' ||
+          (status === 'cancelled' && !nextChargeAt)
+            ? { nextChargeAt: null }
+            : {}),
+          ...(date(object.cancelledAt)
+            ? { cancelledAt: date(object.cancelledAt) }
+            : {}),
+        });
+        await this.billing.appendFinancialEventInTransaction(tx, eventInput);
       });
-      await this.billing.appendFinancialEventInTransaction(tx, {
-        accountId: existing.accountId,
-        provider: existing.provider,
-        providerEventId: envelope.eventId,
-        dedupeKey: `lava:${eventType}:${envelope.eventId}`,
-        type: eventType,
-        subscriptionId: existing.id,
-        ...amountPair,
-        occurredAt,
-      });
-    });
+    } catch (error) {
+      if (!(error instanceof ConflictException)) {
+        throw error;
+      }
+      // A late cancelled/expired webhook can arrive after the terminal state
+      // was already reached. The state must not regress, but the provider's
+      // lifecycle evidence is still recorded idempotently.
+      await this.billing.appendFinancialEvent(eventInput);
+    }
+    await this.clearTask('missed_renewal', existing.id);
   }
 
   private async refund(
@@ -502,6 +520,20 @@ export class LavaWebhookProcessor {
       type,
       occurredAt,
     });
+  }
+
+  private async clearTask(
+    taskType: string,
+    entityId: string,
+  ): Promise<void> {
+    await this.database.db
+      .delete(reconciliationTasks)
+      .where(
+        and(
+          eq(reconciliationTasks.taskType, taskType),
+          eq(reconciliationTasks.entityId, entityId),
+        ),
+      );
   }
 
   private async chargeback(

@@ -548,11 +548,18 @@ export class LavaReconciliationService {
             'provider_payment_intent_unknown',
           );
         }
-        await this.failTask(
+        const task = await this.failTask(
           'payment_intent_pending',
           row.id,
           `provider_payment_intent_${read.data.status.toLowerCase()}`,
         );
+        if (task.blocked) {
+          await this.paymentIntentIncident(
+            row.id,
+            row.accountId,
+            'pending_payment_intent_reconciliation_timeout',
+          );
+        }
       } catch (error) {
         if (!(error instanceof HttpException)) {
           throw error;
@@ -662,19 +669,44 @@ export class LavaReconciliationService {
           continue;
         }
         let applied = 0;
+        let hasUnknown = false;
+        let hasNonterminal = false;
+        renewals.sort((left, right) => {
+          const leftAt =
+            date(left.processedAt)?.getTime() ??
+            date(left.createdAt)?.getTime() ??
+            0;
+          const rightAt =
+            date(right.processedAt)?.getTime() ??
+            date(right.createdAt)?.getTime() ??
+            0;
+          return leftAt - rightAt;
+        });
         for (const renewal of renewals) {
+          if (renewal.status === 'UNKNOWN') {
+            hasUnknown = true;
+            continue;
+          }
           if (
             renewal.status !== 'COMPLETED' &&
             renewal.status !== 'FAILED' &&
             renewal.status !== 'CANCELLED'
           ) {
+            hasNonterminal = true;
             continue;
           }
           const existing = await this.billing.findRenewalByProviderRenewalId(
             'lava',
             renewal.id,
           );
-          if (existing && existing.status !== 'unknown') {
+          if (existing && existing.status === 'succeeded') {
+            continue;
+          }
+          if (
+            existing &&
+            existing.status === 'failed' &&
+            renewal.status !== 'COMPLETED'
+          ) {
             continue;
           }
           const amount = renewal.amount
@@ -706,6 +738,41 @@ export class LavaReconciliationService {
             occurredAt,
           });
           applied += 1;
+        }
+        if (hasUnknown) {
+          await this.subscriptionIncident(
+            subscription,
+            'missed_renewal_unknown',
+            { providerSubscriptionId: subscription.providerSubscriptionId },
+          );
+          const task = await this.failTask(
+            'missed_renewal',
+            subscription.id,
+            'missed_renewal_unknown',
+          );
+          if (task.blocked) {
+            await this.subscriptionIncident(
+              subscription,
+              'missed_renewal_reconciliation_timeout',
+              null,
+            );
+          }
+          continue;
+        }
+        if (hasNonterminal) {
+          const task = await this.failTask(
+            'missed_renewal',
+            subscription.id,
+            'missed_renewal_nonterminal',
+          );
+          if (task.blocked) {
+            await this.subscriptionIncident(
+              subscription,
+              'missed_renewal_reconciliation_timeout',
+              null,
+            );
+          }
+          continue;
         }
         const readSubscription = await this.lava.getSubscription(
           subscription.providerSubscriptionId,

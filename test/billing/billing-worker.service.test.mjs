@@ -52,6 +52,7 @@ function createFakeLavaClient() {
   const searchResults = [];
   const searchPages = [];
   const renewalPages = new Map();
+  const renewalListResults = new Map();
   const calls = {
     getPaymentIntent: [],
     searchPaymentIntents: [],
@@ -69,6 +70,7 @@ function createFakeLavaClient() {
     searchResults,
     searchPages,
     renewalPages,
+    renewalListResults,
     calls,
     setCancelResult(value) {
       cancelResult = value;
@@ -106,6 +108,9 @@ function createFakeLavaClient() {
     },
     async listRenewals(options) {
       calls.listRenewals.push(options);
+      if (renewalListResults.has(options.subscriptionId)) {
+        return renewalListResults.get(options.subscriptionId);
+      }
       const page = options.startingAfter ? 1 : 0;
       const pages = renewalPages.get(options.subscriptionId) ?? [
         { data: [], hasMore: false },
@@ -278,6 +283,7 @@ describe('billing worker, reconciliation and incidents — M3-06/M3-08', () => {
     fakeLava.searchResults.length = 0;
     fakeLava.searchPages.length = 0;
     fakeLava.renewalPages.clear();
+    fakeLava.renewalListResults.clear();
     for (const values of Object.values(fakeLava.calls)) {
       values.length = 0;
     }
@@ -484,6 +490,17 @@ describe('billing worker, reconciliation and incidents — M3-06/M3-08', () => {
       "SELECT type FROM billing_financial_events WHERE type = 'subscription_cancelled'",
     );
     expect(financial.rows).toHaveLength(1);
+    await dbService.pool.query(
+      'UPDATE webhook_events SET processed_at = NULL, next_processing_at = NULL',
+    );
+    await worker.processWebhookInbox(10);
+    expect(
+      (
+        await dbService.pool.query(
+          "SELECT count(*)::int AS count FROM billing_financial_events WHERE type = 'subscription_cancelled'",
+        )
+      ).rows[0].count,
+    ).toBe(1);
   });
 
   test('subscription.expired appends the durable expired event and terminal state', async () => {
@@ -916,6 +933,308 @@ describe('billing worker, reconciliation and incidents — M3-06/M3-08', () => {
       "SELECT count(*)::int AS count FROM reconciliation_tasks WHERE task_type = 'payment_intent_pending'",
     );
     expect(task.rows[0].count).toBe(0);
+  });
+
+  test('pending payment intent that became failed records payment_failed and clears its task', async () => {
+    const user = await account('worker-pending-failed@example.test');
+    const paymentIntent = await intent(user, {
+      providerPaymentIntentId: 'lava-pending-failed',
+      status: 'pending',
+    });
+    fakeLava.paymentIntents.set(
+      'lava-pending-failed',
+      providerPaymentIntent({
+        id: 'lava-pending-failed',
+        status: 'FAILED',
+        processedAt: T0.toISOString(),
+      }),
+    );
+    const resolved = await reconciliation.reconcilePendingPaymentIntents(10);
+    expect(resolved).toBe(1);
+    const row = await dbService.pool.query(
+      'SELECT status FROM billing_payment_intents WHERE id = $1',
+      [paymentIntent.id],
+    );
+    expect(row.rows[0].status).toBe('failed');
+    const financial = await dbService.pool.query(
+      "SELECT count(*)::int AS count FROM billing_financial_events WHERE type = 'payment_failed'",
+    );
+    expect(financial.rows[0].count).toBe(1);
+  });
+
+  test('persistently pending payment intent becomes an explicit timeout incident and stops polling', async () => {
+    const user = await account('worker-pending-timeout@example.test');
+    const paymentIntent = await intent(user, {
+      providerPaymentIntentId: 'lava-pending-timeout',
+      status: 'pending',
+    });
+    fakeLava.paymentIntents.set(
+      'lava-pending-timeout',
+      providerPaymentIntent({
+        id: 'lava-pending-timeout',
+        status: 'PENDING',
+        processedAt: null,
+      }),
+    );
+    await dbService.pool.query(
+      `INSERT INTO reconciliation_tasks
+        (task_type, entity_id, attempts, blocked, next_attempt_at)
+       VALUES ('payment_intent_pending', $1, 7, false, NULL)`,
+      [paymentIntent.id],
+    );
+    await reconciliation.reconcilePendingPaymentIntents(10);
+    const incident = await dbService.pool.query(
+      "SELECT reason FROM integration_incidents WHERE type = 'payment_intent_reconciliation'",
+    );
+    expect(incident.rows[0].reason).toBe(
+      'pending_payment_intent_reconciliation_timeout',
+    );
+    await reconciliation.reconcilePendingPaymentIntents(10);
+    expect(fakeLava.calls.getPaymentIntent).toHaveLength(1);
+  });
+
+  test('missed failed renewal that later succeeded is recovered from listRenewals', async () => {
+    const user = await account('worker-missed-recovery@example.test');
+    const subscription = await billing.upsertSubscription({
+      accountId: user.id,
+      provider: 'lava',
+      providerSubscriptionId: 'lava-missed-recovery-sub',
+      status: 'active',
+      nextChargeAt: new Date(Date.now() - DAY_MS),
+    });
+    const paymentIntent = await intent(user, {
+      type: 'subscription',
+      offerId: 'offer-1',
+    });
+    await periods.confirmManualPayment({
+      accountId: user.id,
+      provider: 'lava',
+      paymentIntentId: paymentIntent.id,
+      amountMinor: paymentIntent.amountMinor,
+      currency: paymentIntent.currency,
+      paidAt: new Date(Date.now() - 40 * DAY_MS),
+      subscriptionId: subscription.id,
+    });
+    const failed = await billing.upsertRenewal({
+      accountId: user.id,
+      provider: 'lava',
+      providerRenewalId: 'lava-missed-recovery',
+      subscriptionId: subscription.id,
+      status: 'failed',
+      amountMinor: 150000,
+      currency: 'RUB',
+      attempts: 1,
+      occurredAt: new Date(Date.now() - 2 * DAY_MS),
+    });
+    fakeLava.renewalPages.set('lava-missed-recovery-sub', [
+      {
+        data: [
+          providerRenewal({
+            id: 'lava-missed-recovery',
+            subscriptionId: 'lava-missed-recovery-sub',
+            amount: { currency: 'RUB', total: 1500 },
+            processedAt: new Date().toISOString(),
+          }),
+        ],
+        hasMore: false,
+      },
+    ]);
+    fakeLava.subscriptions.set(
+      'lava-missed-recovery-sub',
+      providerSubscription({
+        id: 'lava-missed-recovery-sub',
+        status: 'ACTIVE',
+        nextChargeAt: new Date(Date.now() + 30 * DAY_MS).toISOString(),
+      }),
+    );
+    const resolved = await reconciliation.reconcileMissedRenewals(10);
+    expect(resolved).toBe(1);
+    const row = await dbService.pool.query(
+      'SELECT status FROM billing_renewals WHERE id = $1',
+      [failed.id],
+    );
+    expect(row.rows[0].status).toBe('succeeded');
+    expect(
+      (
+        await dbService.pool.query(
+          'SELECT count(*)::int AS count FROM billing_paid_periods',
+        )
+      ).rows[0].count,
+    ).toBe(2);
+  });
+
+  test('non-terminal missed renewal stays pending with a task instead of being applied', async () => {
+    const user = await account('worker-missed-retrying@example.test');
+    const subscription = await billing.upsertSubscription({
+      accountId: user.id,
+      provider: 'lava',
+      providerSubscriptionId: 'lava-missed-retrying-sub',
+      status: 'active',
+      nextChargeAt: new Date(Date.now() - DAY_MS),
+    });
+    const paymentIntent = await intent(user, {
+      type: 'subscription',
+      offerId: 'offer-1',
+    });
+    await periods.confirmManualPayment({
+      accountId: user.id,
+      provider: 'lava',
+      paymentIntentId: paymentIntent.id,
+      amountMinor: paymentIntent.amountMinor,
+      currency: paymentIntent.currency,
+      paidAt: new Date(Date.now() - 40 * DAY_MS),
+      subscriptionId: subscription.id,
+    });
+    fakeLava.renewalPages.set('lava-missed-retrying-sub', [
+      {
+        data: [
+          providerRenewal({
+            id: 'lava-missed-retrying',
+            subscriptionId: 'lava-missed-retrying-sub',
+            status: 'RETRYING',
+            amount: { currency: 'RUB', total: 1500 },
+          }),
+        ],
+        hasMore: false,
+      },
+    ]);
+    fakeLava.subscriptions.set(
+      'lava-missed-retrying-sub',
+      providerSubscription({
+        id: 'lava-missed-retrying-sub',
+        status: 'ACTIVE',
+        nextChargeAt: new Date(Date.now() + DAY_MS).toISOString(),
+      }),
+    );
+    await reconciliation.reconcileMissedRenewals(10);
+    expect(
+      (
+        await dbService.pool.query(
+          'SELECT count(*)::int AS count FROM billing_renewals',
+        )
+      ).rows[0].count,
+    ).toBe(0);
+    const task = await dbService.pool.query(
+      "SELECT attempts, next_attempt_at FROM reconciliation_tasks WHERE task_type = 'missed_renewal'",
+    );
+    expect(task.rows).toHaveLength(1);
+    expect(task.rows[0].attempts).toBe(1);
+    expect(task.rows[0].next_attempt_at).not.toBeNull();
+  });
+
+  test('listRenewals failure records an incident and backs off without applying anything', async () => {
+    const user = await account('worker-missed-list-failure@example.test');
+    const subscription = await billing.upsertSubscription({
+      accountId: user.id,
+      provider: 'lava',
+      providerSubscriptionId: 'lava-missed-list-failure',
+      status: 'active',
+      nextChargeAt: new Date(Date.now() - DAY_MS),
+    });
+    const paymentIntent = await intent(user, {
+      type: 'subscription',
+      offerId: 'offer-1',
+    });
+    await periods.confirmManualPayment({
+      accountId: user.id,
+      provider: 'lava',
+      paymentIntentId: paymentIntent.id,
+      amountMinor: paymentIntent.amountMinor,
+      currency: paymentIntent.currency,
+      paidAt: new Date(Date.now() - 40 * DAY_MS),
+      subscriptionId: subscription.id,
+    });
+    fakeLava.renewalListResults.set('lava-missed-list-failure', {
+      status: 'unknown',
+      error: providerError('network'),
+    });
+    await reconciliation.reconcileMissedRenewals(10);
+    expect(
+      (
+        await dbService.pool.query(
+          'SELECT count(*)::int AS count FROM billing_paid_periods',
+        )
+      ).rows[0].count,
+    ).toBe(1);
+    const incident = await dbService.pool.query(
+      "SELECT reason FROM integration_incidents WHERE type = 'subscription_reconciliation'",
+    );
+    expect(incident.rows[0].reason).toBe(
+      'missed_renewal_read_or_apply_failed',
+    );
+    const task = await dbService.pool.query(
+      "SELECT attempts FROM reconciliation_tasks WHERE task_type = 'missed_renewal'",
+    );
+    expect(task.rows[0].attempts).toBe(1);
+  });
+
+  test('missed renewals are applied in provider-event order even when listRenewals is newest-first', async () => {
+    const user = await account('worker-missed-order@example.test');
+    const subscription = await billing.upsertSubscription({
+      accountId: user.id,
+      provider: 'lava',
+      providerSubscriptionId: 'lava-missed-order-sub',
+      status: 'active',
+      nextChargeAt: new Date(Date.now() - 10 * DAY_MS),
+    });
+    const paymentIntent = await intent(user, {
+      type: 'subscription',
+      offerId: 'offer-1',
+    });
+    await periods.confirmManualPayment({
+      accountId: user.id,
+      provider: 'lava',
+      paymentIntentId: paymentIntent.id,
+      amountMinor: paymentIntent.amountMinor,
+      currency: paymentIntent.currency,
+      paidAt: new Date(Date.now() - 70 * DAY_MS),
+      subscriptionId: subscription.id,
+    });
+    const firstAt = new Date(Date.now() - 40 * DAY_MS);
+    const secondAt = new Date(Date.now() - 10 * DAY_MS);
+    fakeLava.renewalPages.set('lava-missed-order-sub', [
+      {
+        data: [
+          providerRenewal({
+            id: 'lava-missed-order-2',
+            subscriptionId: 'lava-missed-order-sub',
+            amount: { currency: 'RUB', total: 1500 },
+            processedAt: secondAt.toISOString(),
+          }),
+          providerRenewal({
+            id: 'lava-missed-order-1',
+            subscriptionId: 'lava-missed-order-sub',
+            amount: { currency: 'RUB', total: 1500 },
+            processedAt: firstAt.toISOString(),
+          }),
+        ],
+        hasMore: false,
+      },
+    ]);
+    fakeLava.subscriptions.set(
+      'lava-missed-order-sub',
+      providerSubscription({
+        id: 'lava-missed-order-sub',
+        status: 'ACTIVE',
+        nextChargeAt: new Date(Date.now() + 20 * DAY_MS).toISOString(),
+      }),
+    );
+    const resolved = await reconciliation.reconcileMissedRenewals(10);
+    expect(resolved).toBe(1);
+    const periodRows = await dbService.pool.query(
+      `SELECT p.start_at, p.end_at
+       FROM billing_paid_periods p
+       WHERE p.subscription_id = $1
+       ORDER BY p.start_at`,
+      [subscription.id],
+    );
+    expect(periodRows.rows).toHaveLength(3);
+    expect(periodRows.rows[1].start_at.toISOString()).toBe(
+      firstAt.toISOString(),
+    );
+    expect(periodRows.rows[2].start_at.toISOString()).toBe(
+      secondAt.toISOString(),
+    );
   });
 
   test('missed terminal renewals are discovered by listRenewals and applied once', async () => {
