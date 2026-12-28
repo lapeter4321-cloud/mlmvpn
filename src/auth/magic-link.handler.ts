@@ -6,6 +6,7 @@ import {
   type MagicLink,
 } from '@nestjs/authentication';
 import { html, Mailer } from '@nestjs/mail';
+import { DatabaseService } from '../db/database.service.js';
 import { PendingReferralService } from '../referrals/pending-referral.service.js';
 import { UsersRepository } from '../users/users.repository.js';
 import { normalizeLoginEmail } from '../users/user.js';
@@ -20,6 +21,7 @@ export class MagicLinkMailer extends MagicLinkHandler {
   constructor(
     private readonly users: UsersRepository,
     private readonly mailer: Mailer,
+    private readonly database: DatabaseService,
     private readonly pendingReferrals: PendingReferralService,
     registry: AuthenticationRegistry,
   ) {
@@ -53,27 +55,52 @@ ${link.code ? html`<p>Code: <strong>${link.code}</strong></p>` : ''}
   async resolveUser(email: string) {
     const normalized = normalizeLoginEmail(email);
     const handle = currentMagicLinkReferralHandle();
-    const existing = await this.users.findByVerifiedLoginEmail(normalized);
-    if (existing) {
-      if (handle) {
-        await this.pendingReferrals.clearForMagicLink(handle);
+
+    return this.database.db.transaction(async (tx) => {
+      const existing = await this.users.findByVerifiedLoginEmailInTransaction(
+        tx,
+        normalized,
+      );
+      if (existing) {
+        if (handle) {
+          await this.pendingReferrals.clearForMagicLinkInTransaction(tx, handle);
+        }
+        if (existing.status !== 'active' || !existing.verifiedLoginEmail) {
+          return null;
+        }
+        return { id: existing.id, email: existing.verifiedLoginEmail };
       }
-      if (existing.status !== 'active' || !existing.verifiedLoginEmail) {
+
+      const result = await this.users.createEmailUserInTransaction(
+        tx,
+        normalized,
+      );
+      if (!result.created) {
+        if (handle) {
+          await this.pendingReferrals.clearForMagicLinkInTransaction(tx, handle);
+        }
+        if (
+          result.user.status !== 'active' ||
+          !result.user.verifiedLoginEmail
+        ) {
+          return null;
+        }
+        return { id: result.user.id, email: result.user.verifiedLoginEmail };
+      }
+      if (!result.user.verifiedLoginEmail) {
+        if (handle) {
+          await this.pendingReferrals.clearForMagicLinkInTransaction(tx, handle);
+        }
         return null;
       }
-      return { id: existing.id, email: existing.verifiedLoginEmail };
-    }
-
-    const created = await this.users.createEmailUser(normalized);
-    if (!created.verifiedLoginEmail) {
       if (handle) {
-        await this.pendingReferrals.clearForMagicLink(handle);
+        await this.pendingReferrals.attachForNewMagicLinkInTransaction(
+          tx,
+          handle,
+          result.user.id,
+        );
       }
-      return null;
-    }
-    if (handle) {
-      await this.pendingReferrals.attachForNewMagicLink(handle, created.id);
-    }
-    return { id: created.id, email: created.verifiedLoginEmail };
+      return { id: result.user.id, email: result.user.verifiedLoginEmail };
+    });
   }
 }

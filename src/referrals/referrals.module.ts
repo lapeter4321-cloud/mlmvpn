@@ -26,7 +26,6 @@ import { ReferralService } from './referrals.service.js';
     ReferralPolicy,
   ],
   exports: [
-    ReferralRepository,
     QualificationEngine,
     ReferralService,
     ReferralLinkService,

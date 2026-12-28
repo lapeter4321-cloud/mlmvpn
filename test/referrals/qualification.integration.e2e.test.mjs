@@ -290,6 +290,26 @@ describe('M2-04 qualification integration', () => {
     }
   });
 
+  test('backfill populates qualification for active accounts', async () => {
+    const paidJar = new CookieJar();
+    const paid = await login(paidJar, 'q-backfill-paid@example.test');
+    funding.setPaid(paid.id, true);
+    const freeJar = new CookieJar();
+    const free = await login(freeJar, 'q-backfill-free@example.test');
+    await dbService.pool.query('DELETE FROM account_qualification');
+
+    const processed = await referralService.backfillQualifications();
+    expect(processed).toBeGreaterThanOrEqual(2);
+    expect(await qualification(paid.id)).toMatchObject({
+      qualified: true,
+      reason: 'paid_period',
+    });
+    expect(await qualification(free.id)).toMatchObject({
+      qualified: false,
+      reason: 'no_qualified_basis',
+    });
+  });
+
   test('funding-fact hook recalculates the account and its parent chain', async () => {
     const parentJar = new CookieJar();
     const parent = await login(parentJar, 'q-funding-parent@example.test');
