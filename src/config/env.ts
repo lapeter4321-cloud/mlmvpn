@@ -12,6 +12,13 @@ export const envSchema = z.object({
   CYV_API_BASE_URL: z.url().optional(),
   CYV_API_KEY: z.string().optional(),
   LAVA_API_KEY: z.string().optional(),
+  LAVA_API_BASE_URL: z.url().default('https://gate.lava.top'),
+  LAVA_API_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .min(100)
+    .max(60_000)
+    .default(10_000),
   LAVA_WEBHOOK_AUTH: z.string().optional(),
   TELEGRAM_BOT_TOKEN: z.string().optional(),
   TELEGRAM_OIDC_CLIENT_ID: z.string().optional(),
