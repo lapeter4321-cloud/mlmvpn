@@ -12,10 +12,10 @@
 
 | Статус | Пакетов |
 | --- | ---: |
-| backlog | 4 |
+| backlog | 3 |
 | blocked | 1 |
 | ready | 0 |
-| in_progress | 0 |
+| in_progress | 1 |
 | in_review | 0 |
 | changes_requested | 0 |
 | approved | 0 |
@@ -55,14 +55,14 @@
 | M3-01 | M3 | Payment Ledger and billing model | done | M2-06 | APPROVE |
 | M3-02 | M3 | Lava API v1.24/v3 adapter and invoice/payment creation | done | M3-01, M0-06A | APPROVE |
 | M3-03 | M3 | Lava webhook v3 inbox, signature and quarantine | done | M3-01, M3-02 | APPROVE |
-| M3-04 | M3 | Paid periods, subscriptions and renewals | backlog | M3-01, M3-02, M3-03 | — |
+| M3-04 | M3 | Paid periods, subscriptions and renewals | in_progress | M3-01, M3-02, M3-03 | — |
 | M3-05 | M3 | Refunds, chargebacks, real FundingFactPort and deletion cancellation | backlog | M3-04, M2-04, M2-06, M1-04, M0-13 | — |
 | M3-06 | M3 | Reconciliation and integration incidents | backlog | M3-05 | — |
 | M3-07 | M3 | Lava test-mode E2E and public HTTPS staging | backlog | M3-06, M0-06B | — |
 
 ## В работе (in_progress)
 
-- нет
+- M3-04 — Paid periods, subscriptions and renewals (owner: orchestrator; с 2026-12-28)
 
 ## На ревью (in_review)
 
@@ -74,4 +74,4 @@
 
 ## Следующие eligible пакеты
 
-- M3-04 — Paid periods, subscriptions and renewals (backlog; зависимости выполнены)
+- нет
