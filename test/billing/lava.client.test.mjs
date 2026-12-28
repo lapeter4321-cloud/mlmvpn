@@ -7,19 +7,24 @@ function jsonResponse(res, status, body, headers = {}) {
   res.end(JSON.stringify(body));
 }
 
-describe('Lava API client — M3-02 contract', () => {
+describe('Lava API client — M3-02 contract (1.24.0)', () => {
   let mock;
   let client;
+  let sleeps;
 
   beforeEach(async () => {
     mock = await startLavaMock();
+    sleeps = [];
     client = new LavaClient({
       apiKey: 'lava-test-key',
       baseUrl: mock.url,
       timeoutMs: 150,
       maxReadAttempts: 2,
       retryBaseDelayMs: 0,
-      maxRetryDelayMs: 0,
+      maxRetryDelayMs: 5000,
+      sleep: async (delayMs) => {
+        sleeps.push(delayMs);
+      },
     });
   });
 
@@ -27,15 +32,13 @@ describe('Lava API client — M3-02 contract', () => {
     await mock?.stop();
   });
 
-  test('create invoice sends the confirmed v1.24/v3 request and normalizes the payment intent', async () => {
+  test('create invoice follows InvoicePaymentParamsResponse (201) and InvoicePaymentParams fields', async () => {
     mock.setHandler(({ res }) => {
-      jsonResponse(res, 200, {
+      jsonResponse(res, 201, {
         id: 'pi_1',
-        type: 'ONE_TIME',
-        status: 'NEW',
-        amountTotal: 120,
+        status: 'new',
+        amountTotal: { currency: 'RUB', amount: 120 },
         paymentUrl: 'https://pay.lava.test/pi_1',
-        subscriptionId: null,
       });
     });
 
@@ -47,7 +50,11 @@ describe('Lava API client — M3-02 contract', () => {
       paymentMethod: 'CARD',
       buyerLanguage: 'RU',
       periodicity: 'ONE_TIME',
-      clientUtm: 'source=test',
+      clientUtm: {
+        utm_source: 'google',
+        utm_medium: 'cpc',
+        utm_campaign: 'winter',
+      },
       amount: 120,
       promoCode: 'PROMO',
       fullName: 'Buyer',
@@ -61,11 +68,9 @@ describe('Lava API client — M3-02 contract', () => {
       status: 'success',
       data: {
         id: 'pi_1',
-        type: 'ONE_TIME',
         status: 'NEW',
-        amountTotal: 120,
+        amountTotal: { currency: 'RUB', amount: 120 },
         paymentUrl: 'https://pay.lava.test/pi_1',
-        subscriptionId: null,
       },
     });
     expect(mock.requests).toHaveLength(1);
@@ -84,7 +89,11 @@ describe('Lava API client — M3-02 contract', () => {
       paymentMethod: 'CARD',
       buyerLanguage: 'RU',
       periodicity: 'ONE_TIME',
-      clientUtm: 'source=test',
+      clientUtm: {
+        utm_source: 'google',
+        utm_medium: 'cpc',
+        utm_campaign: 'winter',
+      },
       amount: 120,
       promoCode: 'PROMO',
       fullName: 'Buyer',
@@ -92,6 +101,30 @@ describe('Lava API client — M3-02 contract', () => {
       successful_return_url: 'https://app.example.test/ok',
       failure_return_url: 'https://app.example.test/fail',
       cancel_return_url: 'https://app.example.test/cancel',
+    });
+  });
+
+  test('create invoice accepts nullable paymentUrl and maps subscription contract status', async () => {
+    mock.setHandler(({ res }) => {
+      jsonResponse(res, 201, {
+        id: 'pi_free',
+        status: 'subscription-active',
+        amountTotal: { currency: 'USD', amount: 0 },
+        paymentUrl: null,
+      });
+    });
+    const result = await client.createInvoice({
+      offerId: 'offer-1',
+      currency: 'USD',
+    });
+    expect(result).toMatchObject({
+      status: 'success',
+      data: {
+        id: 'pi_free',
+        status: 'SUBSCRIPTION_ACTIVE',
+        amountTotal: { currency: 'USD', amount: 0 },
+        paymentUrl: null,
+      },
     });
   });
 
@@ -110,6 +143,40 @@ describe('Lava API client — M3-02 contract', () => {
     expect(mock.requests).toHaveLength(1);
   });
 
+  test('create invoice 429 is a rejected rate_limit and is not retried', async () => {
+    mock.setHandler(({ res }) => {
+      jsonResponse(
+        res,
+        429,
+        { error: 'Too many requests' },
+        { 'retry-after': '2' },
+      );
+    });
+    const result = await client.createInvoice({
+      offerId: 'offer-1',
+      currency: 'RUB',
+    });
+    expect(result).toMatchObject({
+      status: 'rejected',
+      error: { kind: 'rate_limited', retryAfterSeconds: 2 },
+    });
+    expect(mock.requests).toHaveLength(1);
+    expect(sleeps).toEqual([]);
+  });
+
+  test('create invoice 3xx is unknown and is not retried', async () => {
+    mock.setHandler(({ res }) => {
+      res.writeHead(302, { location: 'https://elsewhere.example.test' });
+      res.end();
+    });
+    const result = await client.createInvoice({
+      offerId: 'offer-1',
+      currency: 'RUB',
+    });
+    expect(result).toMatchObject({ status: 'unknown' });
+    expect(mock.requests).toHaveLength(1);
+  });
+
   test('create invoice timeout returns unknown and is not retried', async () => {
     mock.setHandler(() => {});
     const result = await client.createInvoice({
@@ -124,9 +191,13 @@ describe('Lava API client — M3-02 contract', () => {
     expect(mock.requests).toHaveLength(1);
   });
 
-  test('create invoice malformed 2xx is unknown, not success', async () => {
+  test('create invoice 2xx without id is unknown, not success', async () => {
     mock.setHandler(({ res }) => {
-      jsonResponse(res, 200, { id: 'pi_1', status: 'NEW' });
+      jsonResponse(res, 201, {
+        status: 'new',
+        amountTotal: { currency: 'RUB', amount: 120 },
+        paymentUrl: 'https://pay.lava.test/missing-id',
+      });
     });
     const result = await client.createInvoice({
       offerId: 'offer-1',
@@ -155,12 +226,12 @@ describe('Lava API client — M3-02 contract', () => {
     expect(mock.requests).toHaveLength(1);
   });
 
-  test('provider validation errors are normalized without retry', async () => {
+  test('provider validation ErrorResponse is normalized without retry', async () => {
     mock.setHandler(({ res }) => {
       jsonResponse(res, 400, {
         error: 'Invalid input fields',
-        code: 'bad_request',
         details: { amount: 'For USD, amount must be between 5 and 10000' },
+        timestamp: '2026-12-28T10:00:00.000Z',
       });
     });
     const result = await client.createInvoice({
@@ -173,7 +244,7 @@ describe('Lava API client — M3-02 contract', () => {
       error: {
         kind: 'validation',
         httpStatus: 400,
-        code: 'bad_request',
+        code: null,
         details: {
           amount: 'For USD, amount must be between 5 and 10000',
         },
@@ -194,22 +265,28 @@ describe('Lava API client — M3-02 contract', () => {
     expect(mock.requests).toHaveLength(1);
   });
 
-  test('payment intent read retries 503 with Retry-After and then succeeds', async () => {
+  test('payment intent read retries 503 with Retry-After and returns nested amount', async () => {
     let calls = 0;
     mock.setHandler(({ res }) => {
       calls += 1;
       if (calls === 1) {
-        jsonResponse(res, 503, { error: 'try later' }, { 'retry-after': '0' });
+        jsonResponse(res, 503, { error: 'try later' }, { 'retry-after': '2' });
         return;
       }
       jsonResponse(res, 200, {
         id: 'pi_get',
         type: 'SUBSCRIPTION',
         status: 'COMPLETED',
-        amount: 120,
-        amountTotal: 120,
-        currency: 'RUB',
+        amount: {
+          currency: 'RUB',
+          total: 120,
+          fee: 6,
+          net: 114,
+          feePayer: 'AUTHOR',
+        },
         subscriptionId: 'sub_1',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        processedAt: '2026-01-01T00:01:00.000Z',
       });
     });
 
@@ -221,24 +298,71 @@ describe('Lava API client — M3-02 contract', () => {
         type: 'SUBSCRIPTION',
         status: 'COMPLETED',
         subscriptionId: 'sub_1',
-        amount: 120,
+        amount: {
+          currency: 'RUB',
+          total: 120,
+          fee: 6,
+          net: 114,
+          feePayer: 'AUTHOR',
+        },
+        processedAt: '2026-01-01T00:01:00.000Z',
       },
     });
     expect(mock.requests).toHaveLength(2);
     expect(mock.requests[0].method).toBe('GET');
     expect(mock.requests[0].url).toBe('/api/v1/payment-intents/pi%20get');
+    expect(sleeps).toEqual([2000]);
   });
 
-  test('renewal and subscription reads use v1/v2 endpoints and normalize unknown statuses safely', async () => {
+  test('read 429 retries are bounded and the final result is rate_limited', async () => {
+    mock.setHandler(({ res }) => {
+      jsonResponse(
+        res,
+        429,
+        { error: 'Too many requests' },
+        { 'retry-after': '0' },
+      );
+    });
+    const result = await client.getSubscription('sub_1');
+    expect(result).toMatchObject({
+      status: 'rejected',
+      error: { kind: 'rate_limited' },
+    });
+    expect(mock.requests).toHaveLength(2);
+  });
+
+  test('malformed payment intent read 2xx is unknown and not retried', async () => {
+    mock.setHandler(({ res }) => {
+      jsonResponse(res, 200, { type: 'ONE_TIME', status: 'NEW' });
+    });
+    const result = await client.getPaymentIntent('pi_1');
+    expect(result).toMatchObject({
+      status: 'unknown',
+      error: { kind: 'invalid_response' },
+    });
+    expect(mock.requests).toHaveLength(1);
+  });
+
+  test('renewal and subscription reads are contract-faithful', async () => {
     mock.setHandler(({ req, res }) => {
       if (req.url === '/api/v1/renewals/rn_1') {
         jsonResponse(res, 200, {
           id: 'rn_1',
           subscriptionId: 'sub_1',
-          status: 'SUCCESS',
-          amount: 150,
-          currency: 'RUB',
-          attempts: 2,
+          status: 'RETRYING',
+          amount: {
+            currency: 'RUB',
+            total: 150,
+            fee: 7,
+            net: 143,
+            feePayer: 'AUTHOR',
+          },
+          attempts: {
+            count: 1,
+            max: 3,
+            nextAttemptAt: '2027-01-01T09:00:00.000Z',
+          },
+          createdAt: '2027-01-01T00:00:00.000Z',
         });
         return;
       }
@@ -246,8 +370,10 @@ describe('Lava API client — M3-02 contract', () => {
         jsonResponse(res, 200, {
           id: 'sub_1',
           firstPaymentIntentId: 'pi_1',
-          status: 'CANCELED',
-          accessEndsAt: '2027-01-31T00:00:00.000Z',
+          status: 'ACTIVE',
+          amount: { currency: 'RUB', total: 120 },
+          cancelledAt: '2026-12-10T14:22:31.000Z',
+          accessEndsAt: '2027-01-01T09:30:00.000Z',
         });
         return;
       }
@@ -260,9 +386,19 @@ describe('Lava API client — M3-02 contract', () => {
       data: {
         id: 'rn_1',
         subscriptionId: 'sub_1',
-        status: 'SUCCEEDED',
-        amount: 150,
-        attempts: 2,
+        status: 'RETRYING',
+        amount: {
+          currency: 'RUB',
+          total: 150,
+          fee: 7,
+          net: 143,
+          feePayer: 'AUTHOR',
+        },
+        attempts: {
+          count: 1,
+          max: 3,
+          nextAttemptAt: '2027-01-01T09:00:00.000Z',
+        },
       },
     });
     const subscription = await client.getSubscription('sub_1');
@@ -271,8 +407,10 @@ describe('Lava API client — M3-02 contract', () => {
       data: {
         id: 'sub_1',
         firstPaymentIntentId: 'pi_1',
-        status: 'CANCELLED',
-        accessEndsAt: '2027-01-31T00:00:00.000Z',
+        status: 'ACTIVE',
+        amount: { currency: 'RUB', total: 120 },
+        cancelledAt: '2026-12-10T14:22:31.000Z',
+        accessEndsAt: '2027-01-01T09:30:00.000Z',
       },
     });
   });
@@ -289,30 +427,29 @@ describe('Lava API client — M3-02 contract', () => {
     expect(mock.requests).toHaveLength(1);
   });
 
-  test('cancel subscription uses DELETE, returns normalized subscription and never retries ambiguity', async () => {
+  test('cancel subscription uses DELETE and treats documented 204 as accepted', async () => {
     mock.setHandler(({ res }) => {
-      jsonResponse(res, 200, {
-        id: 'sub_1',
-        firstPaymentIntentId: 'pi_1',
-        status: 'CANCELLED',
-        accessEndsAt: '2027-01-31T00:00:00.000Z',
-      });
+      res.writeHead(204);
+      res.end();
     });
     const result = await client.cancelSubscription('sub_1');
-    expect(result).toMatchObject({
-      status: 'success',
-      data: {
-        subscription: {
-          id: 'sub_1',
-          status: 'CANCELLED',
-          firstPaymentIntentId: 'pi_1',
-        },
-      },
-    });
+    expect(result).toEqual({ status: 'success', data: { subscription: null } });
     expect(mock.requests).toHaveLength(1);
     expect(mock.requests[0].method).toBe('DELETE');
     expect(mock.requests[0].url).toBe('/api/v2/subscriptions/sub_1');
     expect(mock.requests[0].bodyText).toBe('');
+  });
+
+  test('cancel subscription 5xx is unknown and not retried', async () => {
+    mock.setHandler(({ res }) => {
+      jsonResponse(res, 500, { error: 'internal' });
+    });
+    const result = await client.cancelSubscription('sub_1');
+    expect(result).toMatchObject({
+      status: 'unknown',
+      error: { kind: 'unavailable', httpStatus: 500 },
+    });
+    expect(mock.requests).toHaveLength(1);
   });
 
   test('cancel subscription timeout is unknown and not retried', async () => {
@@ -330,14 +467,24 @@ describe('Lava API client — M3-02 contract', () => {
       apiKey: '',
       baseUrl: mock.url,
     });
-    const result = await unconfigured.createInvoice({
-      offerId: 'offer-1',
-      currency: 'RUB',
-    });
-    expect(result).toMatchObject({
+    await expect(
+      unconfigured.createInvoice({ offerId: 'offer-1', currency: 'RUB' }),
+    ).resolves.toMatchObject({
       status: 'rejected',
       error: { kind: 'configuration' },
     });
+    await expect(unconfigured.getSubscription('sub_1')).resolves.toMatchObject(
+      {
+        status: 'rejected',
+        error: { kind: 'configuration' },
+      },
+    );
+    await expect(unconfigured.cancelSubscription('sub_1')).resolves.toMatchObject(
+      {
+        status: 'rejected',
+        error: { kind: 'configuration' },
+      },
+    );
     expect(mock.requests).toHaveLength(0);
   });
 

@@ -13,6 +13,14 @@ export type LavaPeriodicity =
   | 'PERIOD_180_DAYS'
   | 'PERIOD_YEAR';
 
+export interface LavaClientUtm {
+  utm_source?: string | null;
+  utm_medium?: string | null;
+  utm_campaign?: string | null;
+  utm_term?: string | null;
+  utm_content?: string | null;
+}
+
 export type LavaPaymentIntentType = 'ONE_TIME' | 'SUBSCRIPTION' | 'UNKNOWN';
 export type LavaPaymentIntentStatus =
   | 'NEW'
@@ -21,16 +29,25 @@ export type LavaPaymentIntentStatus =
   | 'FAILED'
   | 'CANCELLED'
   | 'UNKNOWN';
-export type LavaSubscriptionStatus =
-  | 'ACTIVE'
+export type LavaContractStatus =
+  | 'NEW'
+  | 'IN_PROGRESS'
+  | 'COMPLETED'
+  | 'FAILED'
   | 'CANCELLED'
-  | 'FAILED'
-  | 'EXPIRED'
+  | 'SUBSCRIPTION_ACTIVE'
+  | 'SUBSCRIPTION_EXPIRED'
+  | 'SUBSCRIPTION_CANCELLED'
+  | 'SUBSCRIPTION_FAILED'
   | 'UNKNOWN';
+export type LavaSubscriptionStatus = 'ACTIVE' | 'CANCELLED' | 'FAILED' | 'UNKNOWN';
 export type LavaRenewalStatus =
+  | 'NEW'
   | 'PENDING'
-  | 'SUCCEEDED'
+  | 'RETRYING'
+  | 'COMPLETED'
   | 'FAILED'
+  | 'CANCELLED'
   | 'UNKNOWN';
 
 export type LavaErrorKind =
@@ -60,8 +77,8 @@ export type LavaCallResult<T> =
   | { status: 'unknown'; error: LavaError };
 
 /**
- * CreateInvoiceV3Request. `amount` is Lava's request amount (major currency
- * units), not the internal ledger's amount_minor. The internal-to-provider
+ * CreateInvoiceV3Request. `amount` is Lava's request amount in major currency
+ * units, not the internal ledger's amount_minor. Internal-to-provider
  * conversion belongs to the billing use case.
  */
 export interface LavaCreateInvoiceRequest {
@@ -72,7 +89,7 @@ export interface LavaCreateInvoiceRequest {
   paymentMethod?: LavaPaymentMethod;
   buyerLanguage?: LavaBuyerLanguage;
   periodicity?: LavaPeriodicity;
-  clientUtm?: string;
+  clientUtm?: LavaClientUtm;
   amount?: number;
   promoCode?: string;
   fullName?: string;
@@ -82,26 +99,55 @@ export interface LavaCreateInvoiceRequest {
   cancel_return_url?: string;
 }
 
+export interface LavaMoney {
+  currency: string | null;
+  original: number | null;
+  discount: number | null;
+  total: number | null;
+  fee: number | null;
+  net: number | null;
+  feePayer: string | null;
+}
+
+export interface LavaAmountTotal {
+  currency: string | null;
+  amount: number | null;
+}
+
+/**
+ * POST /api/v3/invoice returns InvoicePaymentParamsResponse, not a payment
+ * intent object. Its id is the payment intent id; paymentUrl is empty for
+ * free products.
+ */
+export interface LavaCreateInvoiceData {
+  id: string;
+  status: LavaContractStatus;
+  amountTotal: LavaAmountTotal | null;
+  paymentUrl: string | null;
+}
+
 export interface LavaPaymentIntent {
   id: string;
   type: LavaPaymentIntentType;
   status: LavaPaymentIntentStatus;
   subscriptionId: string | null;
-  amount: number | null;
-  amountTotal: number | null;
-  currency: string | null;
-  paymentUrl: string | null;
+  amount: LavaMoney | null;
   createdAt: string | null;
   processedAt: string | null;
+}
+
+export interface LavaRenewalAttempts {
+  count: number | null;
+  max: number | null;
+  nextAttemptAt: string | null;
 }
 
 export interface LavaRenewal {
   id: string;
   subscriptionId: string | null;
   status: LavaRenewalStatus;
-  amount: number | null;
-  currency: string | null;
-  attempts: number | null;
+  amount: LavaMoney | null;
+  attempts: LavaRenewalAttempts | null;
   createdAt: string | null;
   processedAt: string | null;
 }
@@ -110,14 +156,18 @@ export interface LavaSubscription {
   id: string;
   firstPaymentIntentId: string | null;
   status: LavaSubscriptionStatus;
+  amount: LavaMoney | null;
+  nextChargeAt: string | null;
+  cancelledAt: string | null;
   accessEndsAt: string | null;
+  terminatedAt: string | null;
 }
 
 export interface LavaCancelSubscriptionData {
   /**
-   * Present when Lava returned a subscription object. A 2xx/204 without a
-   * body can only confirm that the cancellation request was accepted, not
-   * that the subscription has already reached CANCELLED.
+   * DELETE /api/v2/subscriptions/{id} is documented as 204 without a body.
+   * The caller must confirm the final state through GET /api/v2/subscriptions
+   * or webhook events; GET can lag cancellation by up to a minute.
    */
   subscription: LavaSubscription | null;
 }

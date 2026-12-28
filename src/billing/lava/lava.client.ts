@@ -1,14 +1,19 @@
 import { setTimeout as sleepTimer } from 'node:timers/promises';
 import type {
+  LavaAmountTotal,
   LavaCallResult,
   LavaCancelSubscriptionData,
   LavaClientOptions,
+  LavaContractStatus,
+  LavaCreateInvoiceData,
   LavaCreateInvoiceRequest,
   LavaError,
+  LavaMoney,
   LavaPaymentIntent,
   LavaPaymentIntentStatus,
   LavaPaymentIntentType,
   LavaRenewal,
+  LavaRenewalAttempts,
   LavaRenewalStatus,
   LavaSubscription,
   LavaSubscriptionStatus,
@@ -69,6 +74,31 @@ function normalizePaymentIntentStatus(value: unknown): LavaPaymentIntentStatus {
   }
 }
 
+function normalizeContractStatus(value: unknown): LavaContractStatus {
+  switch (asString(value)?.toLowerCase()) {
+    case 'new':
+      return 'NEW';
+    case 'in-progress':
+      return 'IN_PROGRESS';
+    case 'completed':
+      return 'COMPLETED';
+    case 'failed':
+      return 'FAILED';
+    case 'cancelled':
+      return 'CANCELLED';
+    case 'subscription-active':
+      return 'SUBSCRIPTION_ACTIVE';
+    case 'subscription-expired':
+      return 'SUBSCRIPTION_EXPIRED';
+    case 'subscription-cancelled':
+      return 'SUBSCRIPTION_CANCELLED';
+    case 'subscription-failed':
+      return 'SUBSCRIPTION_FAILED';
+    default:
+      return 'UNKNOWN';
+  }
+}
+
 function normalizePaymentIntentType(value: unknown): LavaPaymentIntentType {
   switch (asString(value)?.toUpperCase()) {
     case 'ONE_TIME':
@@ -89,8 +119,6 @@ function normalizeSubscriptionStatus(value: unknown): LavaSubscriptionStatus {
       return 'CANCELLED';
     case 'FAILED':
       return 'FAILED';
-    case 'EXPIRED':
-      return 'EXPIRED';
     default:
       return 'UNKNOWN';
   }
@@ -98,25 +126,49 @@ function normalizeSubscriptionStatus(value: unknown): LavaSubscriptionStatus {
 
 function normalizeRenewalStatus(value: unknown): LavaRenewalStatus {
   switch (asString(value)?.toUpperCase()) {
-    case 'SUCCESS':
-    case 'SUCCESSFUL':
-    case 'SUCCEEDED':
+    case 'NEW':
+      return 'NEW';
+    case 'PENDING':
+      return 'PENDING';
+    case 'RETRYING':
+      return 'RETRYING';
     case 'COMPLETED':
-      return 'SUCCEEDED';
+      return 'COMPLETED';
     case 'FAILED':
       return 'FAILED';
-    case 'PENDING':
-    case 'IN_PROGRESS':
-      return 'PENDING';
+    case 'CANCELLED':
+      return 'CANCELLED';
     default:
       return 'UNKNOWN';
   }
 }
 
-function normalizePaymentIntent(
-  value: unknown,
-  requirePaymentUrl: boolean,
-): LavaPaymentIntent | null {
+function normalizeMoney(value: unknown): LavaMoney | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  return {
+    currency: asString(value.currency),
+    original: asNumber(value.original),
+    discount: asNumber(value.discount),
+    total: asNumber(value.total),
+    fee: asNumber(value.fee),
+    net: asNumber(value.net),
+    feePayer: asString(value.feePayer),
+  };
+}
+
+function normalizeAmountTotal(value: unknown): LavaAmountTotal | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  return {
+    currency: asString(value.currency),
+    amount: asNumber(value.amount),
+  };
+}
+
+function normalizeCreateInvoice(value: unknown): LavaCreateInvoiceData | null {
   if (!isRecord(value)) {
     return null;
   }
@@ -124,8 +176,20 @@ function normalizePaymentIntent(
   if (!id) {
     return null;
   }
-  const paymentUrl = asString(value.paymentUrl);
-  if (requirePaymentUrl && !paymentUrl) {
+  return {
+    id,
+    status: normalizeContractStatus(value.status),
+    amountTotal: normalizeAmountTotal(value.amountTotal),
+    paymentUrl: asString(value.paymentUrl),
+  };
+}
+
+function normalizePaymentIntent(value: unknown): LavaPaymentIntent | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const id = asString(value.id);
+  if (!id) {
     return null;
   }
   return {
@@ -133,12 +197,20 @@ function normalizePaymentIntent(
     type: normalizePaymentIntentType(value.type),
     status: normalizePaymentIntentStatus(value.status),
     subscriptionId: asString(value.subscriptionId),
-    amount: asNumber(value.amount),
-    amountTotal: asNumber(value.amountTotal),
-    currency: asString(value.currency),
-    paymentUrl,
+    amount: normalizeMoney(value.amount),
     createdAt: asString(value.createdAt),
     processedAt: asString(value.processedAt),
+  };
+}
+
+function normalizeRenewalAttempts(value: unknown): LavaRenewalAttempts | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  return {
+    count: asNumber(value.count),
+    max: asNumber(value.max),
+    nextAttemptAt: asString(value.nextAttemptAt),
   };
 }
 
@@ -154,9 +226,8 @@ function normalizeRenewal(value: unknown): LavaRenewal | null {
     id,
     subscriptionId: asString(value.subscriptionId),
     status: normalizeRenewalStatus(value.status),
-    amount: asNumber(value.amount),
-    currency: asString(value.currency),
-    attempts: asNumber(value.attempts),
+    amount: normalizeMoney(value.amount),
+    attempts: normalizeRenewalAttempts(value.attempts),
     createdAt: asString(value.createdAt),
     processedAt: asString(value.processedAt),
   };
@@ -174,7 +245,11 @@ function normalizeSubscription(value: unknown): LavaSubscription | null {
     id,
     firstPaymentIntentId: asString(value.firstPaymentIntentId),
     status: normalizeSubscriptionStatus(value.status),
+    amount: normalizeMoney(value.amount),
+    nextChargeAt: asString(value.nextChargeAt),
+    cancelledAt: asString(value.cancelledAt),
     accessEndsAt: asString(value.accessEndsAt),
+    terminatedAt: asString(value.terminatedAt),
   };
 }
 
@@ -227,7 +302,7 @@ export class LavaClient {
 
   async createInvoice(
     request: LavaCreateInvoiceRequest,
-  ): Promise<LavaCallResult<LavaPaymentIntent>> {
+  ): Promise<LavaCallResult<LavaCreateInvoiceData>> {
     if (!this.apiKey) {
       return {
         status: 'rejected',
@@ -253,17 +328,17 @@ export class LavaClient {
     }
     const response = outcome.response;
     if (isSuccess(response.status)) {
-      const paymentIntent = normalizePaymentIntent(response.json, true);
-      if (!paymentIntent) {
+      const invoice = normalizeCreateInvoice(response.json);
+      if (!invoice) {
         return {
           status: 'unknown',
           error: this.invalidResponseError(
-            'Lava invoice response has no id/paymentUrl',
+            'Lava invoice response has no id',
             response.status,
           ),
         };
       }
-      return { status: 'success', data: paymentIntent };
+      return { status: 'success', data: invoice };
     }
     return this.httpFailureAsResult(response);
   }
@@ -273,7 +348,7 @@ export class LavaClient {
   ): Promise<LavaCallResult<LavaPaymentIntent>> {
     return this.getRead(
       `/api/v1/payment-intents/${encodeURIComponent(id)}`,
-      (value) => normalizePaymentIntent(value, false),
+      normalizePaymentIntent,
     );
   }
 
