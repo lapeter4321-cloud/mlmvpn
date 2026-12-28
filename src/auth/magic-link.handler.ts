@@ -9,6 +9,7 @@ import { html, Mailer } from '@nestjs/mail';
 import { PendingReferralService } from '../referrals/pending-referral.service.js';
 import { UsersRepository } from '../users/users.repository.js';
 import { normalizeLoginEmail } from '../users/user.js';
+import { currentMagicLinkReferralHandle } from './magic-link-referral.js';
 
 /**
  * Production delivery of magic links. The raw token stays out of the outbox
@@ -51,9 +52,12 @@ ${link.code ? html`<p>Code: <strong>${link.code}</strong></p>` : ''}
 
   async resolveUser(email: string) {
     const normalized = normalizeLoginEmail(email);
+    const handle = currentMagicLinkReferralHandle();
     const existing = await this.users.findByVerifiedLoginEmail(normalized);
     if (existing) {
-      await this.pendingReferrals.clearForEmail(normalized);
+      if (handle) {
+        await this.pendingReferrals.clearForMagicLink(handle);
+      }
       if (existing.status !== 'active' || !existing.verifiedLoginEmail) {
         return null;
       }
@@ -62,10 +66,14 @@ ${link.code ? html`<p>Code: <strong>${link.code}</strong></p>` : ''}
 
     const created = await this.users.createEmailUser(normalized);
     if (!created.verifiedLoginEmail) {
-      await this.pendingReferrals.clearForEmail(normalized);
+      if (handle) {
+        await this.pendingReferrals.clearForMagicLink(handle);
+      }
       return null;
     }
-    await this.pendingReferrals.attachForNewEmail(normalized, created.id);
+    if (handle) {
+      await this.pendingReferrals.attachForNewMagicLink(handle, created.id);
+    }
     return { id: created.id, email: created.verifiedLoginEmail };
   }
 }

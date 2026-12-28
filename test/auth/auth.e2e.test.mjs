@@ -844,4 +844,41 @@ describe('M1-02 auth: official Nest authentication/authorization in AppModule', 
     await startOidcLogin(newJar, { referralToken: link.token });
     expect(await parentId((await me(newJar)).id)).toBe(inviter.id);
   });
+
+  test('another browser cannot inject a pending referral token for a victim email', async () => {
+    const attackerJar = new CookieJar();
+    await loginWithMagicLink(attackerJar, 'referral-attacker@example.test');
+    const link = await issueReferralLink(attackerJar);
+    const victimJar = new CookieJar();
+    const victimMessage = await requestMagicLink(
+      victimJar,
+      'referral-victim@example.test',
+    );
+    await requestMagicLink(attackerJar, 'referral-victim@example.test', {
+      referralToken: link.token,
+    });
+
+    const token = new URL(victimMessage.url).searchParams.get('token');
+    const consume = await post('/auth/magic-link/consume', victimJar, { token });
+    expect(consume.status).toBe(200);
+    expect(await parentId((await me(victimJar)).id)).toBeNull();
+  });
+
+  test('a later magic-link request without a token clears the referral handle', async () => {
+    const inviterJar = new CookieJar();
+    await loginWithMagicLink(inviterJar, 'referral-clear-inviter@example.test');
+    const link = await issueReferralLink(inviterJar);
+    const jar = new CookieJar();
+    await requestMagicLink(jar, 'referral-clear-new@example.test', {
+      referralToken: link.token,
+    });
+    const message = await requestMagicLink(
+      jar,
+      'referral-clear-new@example.test',
+    );
+    const token = new URL(message.url).searchParams.get('token');
+    const consume = await post('/auth/magic-link/consume', jar, { token });
+    expect(consume.status).toBe(200);
+    expect(await parentId((await me(jar)).id)).toBeNull();
+  });
 });

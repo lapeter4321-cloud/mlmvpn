@@ -9,6 +9,8 @@ import {
   Post,
   Query,
   Redirect,
+  Req,
+  Res,
   UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
@@ -33,6 +35,14 @@ import type { User } from '../users/user.js';
 import { PendingReferralService } from '../referrals/pending-referral.service.js';
 import { AccountDeletionService } from './account-deletion.service.js';
 import { AuthRateLimitGuard } from './auth-rate-limit.guard.js';
+import {
+  clearMagicLinkReferralHandle,
+  readMagicLinkReferralHandle,
+  runWithMagicLinkReferralHandle,
+  setMagicLinkReferralHandle,
+  type ReferralCookieRequest,
+  type ReferralCookieResponse,
+} from './magic-link-referral.js';
 import { runWithOidcReferralState } from './oidc-referral.context.js';
 import { UserPolicy } from './user.policy.js';
 
@@ -47,15 +57,27 @@ export class MagicLinkController {
 
   @Post()
   @HttpCode(HttpStatus.ACCEPTED)
-  async request(@Body({ schema: magicLinkRequestSchema }) body: MagicLinkRequest) {
+  async request(
+    @Body({ schema: magicLinkRequestSchema }) body: MagicLinkRequest,
+    @Req() request: ReferralCookieRequest,
+    @Res({ passthrough: true }) response: ReferralCookieResponse,
+  ) {
     await this.magicLinkService.create(
       body.email,
       body.redirectTo ? { redirectTo: body.redirectTo } : undefined,
     );
-    await this.pendingReferrals.rememberForEmail(
-      body.email,
-      body.referralToken,
-    );
+    const previousHandle = readMagicLinkReferralHandle(request);
+    if (previousHandle) {
+      await this.pendingReferrals.clearForMagicLink(previousHandle);
+    }
+    if (body.referralToken) {
+      const handle = await this.pendingReferrals.createMagicLinkHandle(
+        body.referralToken,
+      );
+      setMagicLinkReferralHandle(response, handle);
+    } else if (previousHandle) {
+      clearMagicLinkReferralHandle(response);
+    }
     return null;
   }
 
@@ -63,10 +85,19 @@ export class MagicLinkController {
   @HttpCode(HttpStatus.OK)
   async consume(
     @Body({ schema: magicLinkConsumeSchema }) body: MagicLinkConsumeRequest,
+    @Req() request: ReferralCookieRequest,
+    @Res({ passthrough: true }) response: ReferralCookieResponse,
   ) {
-    const result = await this.magicLinkService.consume(body.token);
+    const handle = readMagicLinkReferralHandle(request);
+    const result = await runWithMagicLinkReferralHandle(handle, () =>
+      this.magicLinkService.consume(body.token),
+    );
     if (!result) {
       throw new UnauthorizedException('Invalid or expired link');
+    }
+    if (handle) {
+      await this.pendingReferrals.clearForMagicLink(handle);
+      clearMagicLinkReferralHandle(response);
     }
     return {
       redirectTo: result.redirectTo ?? '/',
@@ -76,10 +107,21 @@ export class MagicLinkController {
 
   @Post('code')
   @HttpCode(HttpStatus.OK)
-  async code(@Body({ schema: magicLinkCodeSchema }) body: MagicLinkCodeRequest) {
-    const result = await this.magicLinkService.consumeCode(body.email, body.code);
+  async code(
+    @Body({ schema: magicLinkCodeSchema }) body: MagicLinkCodeRequest,
+    @Req() request: ReferralCookieRequest,
+    @Res({ passthrough: true }) response: ReferralCookieResponse,
+  ) {
+    const handle = readMagicLinkReferralHandle(request);
+    const result = await runWithMagicLinkReferralHandle(handle, () =>
+      this.magicLinkService.consumeCode(body.email, body.code),
+    );
     if (!result) {
       throw new UnauthorizedException('Invalid or expired code');
+    }
+    if (handle) {
+      await this.pendingReferrals.clearForMagicLink(handle);
+      clearMagicLinkReferralHandle(response);
     }
     return {
       redirectTo: result.redirectTo ?? '/',
@@ -110,7 +152,7 @@ export class OidcController {
       redirectTo,
       link: linking,
     });
-    const token = referralToken?.trim();
+    const token = typeof referralToken === 'string' ? referralToken.trim() : '';
     if (!linking && token && token.length <= 256) {
       const state = new URL(result.url).searchParams.get('state');
       if (state) {

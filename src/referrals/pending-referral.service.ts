@@ -1,7 +1,7 @@
+import { randomBytes } from 'node:crypto';
 import { Injectable, Logger, HttpException } from '@nestjs/common';
 import { eq, lte } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service.js';
-import { normalizeLoginEmail } from '../users/user.js';
 import { ReferralLinkService } from './referral-links.service.js';
 import { ReferralService } from './referrals.service.js';
 import { pendingReferrals } from './schema.js';
@@ -24,32 +24,42 @@ export class PendingReferralService {
     private readonly referrals: ReferralService,
   ) {}
 
-  emailKey(email: string): string {
-    return `email:${normalizeLoginEmail(email)}`;
+  private magicKey(handle: string): string {
+    return `magic:${handle}`;
   }
 
   oidcKey(state: string): string {
     return `oidc:${state}`;
   }
 
-  async rememberForEmail(email: string, token?: string): Promise<void> {
-    await this.remember(this.emailKey(email), token);
-  }
-
   async rememberForOidc(state: string, token?: string): Promise<void> {
     await this.remember(this.oidcKey(state), token);
-  }
-
-  async clearForEmail(email: string): Promise<void> {
-    await this.clear(this.emailKey(email));
   }
 
   async clearForOidc(state: string): Promise<void> {
     await this.clear(this.oidcKey(state));
   }
 
-  async attachForNewEmail(email: string, accountId: string): Promise<boolean> {
-    return this.attachForNewAccount(this.emailKey(email), accountId);
+  /**
+   * The magic-link token is bound to a random per-request handle stored in an
+   * HttpOnly cookie. Another browser cannot write a pending token for a victim
+   * email: it would have a different handle and the victim's cookie is absent.
+   */
+  async createMagicLinkHandle(token: string): Promise<string> {
+    const handle = randomBytes(24).toString('base64url');
+    await this.remember(this.magicKey(handle), token);
+    return handle;
+  }
+
+  async clearForMagicLink(handle: string): Promise<void> {
+    await this.clear(this.magicKey(handle));
+  }
+
+  async attachForNewMagicLink(
+    handle: string,
+    accountId: string,
+  ): Promise<boolean> {
+    return this.attachForNewAccount(this.magicKey(handle), accountId);
   }
 
   async attachForNewOidc(state: string, accountId: string): Promise<boolean> {
