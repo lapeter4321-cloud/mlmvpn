@@ -144,6 +144,20 @@ describe('paid periods, subscriptions and renewals — M3-04', () => {
     );
     expect(result.payment.amountMinor).toBe(1000);
     expect(result.payment.paidAt.toISOString()).toBe(T0.toISOString());
+    const intentStatus = (
+      await dbService.pool.query(
+        'SELECT status FROM billing_payment_intents WHERE id = $1',
+        [intent.id],
+      )
+    ).rows[0].status;
+    expect(intentStatus).toBe('completed');
+    const event = (
+      await dbService.pool.query(
+        'SELECT type FROM billing_financial_events WHERE payment_id = $1',
+        [result.payment.id],
+      )
+    ).rows;
+    expect(event).toEqual([{ type: 'payment_succeeded' }]);
   });
 
   test('manual payment extends after the latest active period, not after an expired one', async () => {
@@ -204,6 +218,7 @@ describe('paid periods, subscriptions and renewals — M3-04', () => {
     expect(second.period.id).toBe(first.period.id);
     expect(await count('billing_payments')).toBe(1);
     expect(await count('billing_paid_periods')).toBe(1);
+    expect(await count('billing_financial_events')).toBe(1);
   });
 
   test('manual payment verifies the stored intent account, amount and currency', async () => {
@@ -229,6 +244,22 @@ describe('paid periods, subscriptions and renewals — M3-04', () => {
       }),
     ).rejects.toThrow();
     expect(await count('billing_paid_periods')).toBe(0);
+  });
+
+  test('a failed payment intent cannot be confirmed as a successful payment', async () => {
+    const user = await account('periods-manual-failed-intent@example.test');
+    const intent = await paymentIntent(user, { status: 'failed' });
+    await expect(
+      periods.confirmManualPayment(manual(user, intent, at(0))),
+    ).rejects.toThrow();
+    expect(await count('billing_paid_periods')).toBe(0);
+    const status = (
+      await dbService.pool.query(
+        'SELECT status FROM billing_payment_intents WHERE id = $1',
+        [intent.id],
+      )
+    ).rows[0].status;
+    expect(status).toBe('failed');
   });
 
   test('manual subscription payment creates the subscription and links the first payment intent', async () => {
@@ -296,6 +327,7 @@ describe('paid periods, subscriptions and renewals — M3-04', () => {
     expect(await count('billing_payments')).toBe(1);
     expect(await count('billing_paid_periods')).toBe(1);
     expect(await count('billing_renewals')).toBe(1);
+    expect(await count('billing_financial_events')).toBe(1);
   });
 
   test('delayed renewal starts at the provider timestamp and does not backfill the gap', async () => {
@@ -338,6 +370,79 @@ describe('paid periods, subscriptions and renewals — M3-04', () => {
     expect(failed.period).toBeNull();
     expect(await count('billing_payments')).toBe(0);
     expect(await count('billing_paid_periods')).toBe(0);
+    expect(await count('billing_financial_events')).toBe(1);
+    const eventType = (
+      await dbService.pool.query(
+        'SELECT type FROM billing_financial_events',
+      )
+    ).rows[0].type;
+    expect(eventType).toBe('renewal_failed');
+  });
+
+  test('a failed renewal can later succeed with the real charge time and then create its period', async () => {
+    const user = await account('periods-renewal-retry@example.test');
+    const sub = await subscription(user);
+    const failed = await periods.applyRecurringRenewal(
+      renewal(user, sub, T0, {
+        providerRenewalId: 'retry-renewal',
+        status: 'failed',
+        attempts: 1,
+      }),
+    );
+    expect(failed.renewal.status).toBe('failed');
+
+    const successAt = at(1);
+    const succeeded = await periods.applyRecurringRenewal(
+      renewal(user, sub, successAt, {
+        providerRenewalId: 'retry-renewal',
+        status: 'succeeded',
+        attempts: 2,
+      }),
+    );
+    expect(succeeded.renewal.status).toBe('succeeded');
+    expect(succeeded.renewal.occurredAt.toISOString()).toBe(
+      successAt.toISOString(),
+    );
+    expect(succeeded.renewal.attempts).toBe(2);
+    expect(succeeded.period.startAt.toISOString()).toBe(
+      successAt.toISOString(),
+    );
+    expect(succeeded.period.endAt.getTime()).toBe(
+      successAt.getTime() + THIRTY_DAYS_MS,
+    );
+    expect(await count('billing_payments')).toBe(1);
+    expect(await count('billing_paid_periods')).toBe(1);
+    expect(await count('billing_renewals')).toBe(1);
+    const eventTypes = (
+      await dbService.pool.query(
+        'SELECT type FROM billing_financial_events ORDER BY created_at, type',
+      )
+    ).rows.map((row) => row.type);
+    expect(eventTypes).toEqual(['renewal_failed', 'renewal_succeeded']);
+  });
+
+  test('a succeeded renewal cannot later be turned into a failed one', async () => {
+    const user = await account('periods-renewal-late-failure@example.test');
+    const sub = await subscription(user);
+    const succeeded = await periods.applyRecurringRenewal(
+      renewal(user, sub, T0, {
+        providerRenewalId: 'late-failure-renewal',
+        status: 'succeeded',
+      }),
+    );
+    await expect(
+      periods.applyRecurringRenewal(
+        renewal(user, sub, at(1), {
+          providerRenewalId: 'late-failure-renewal',
+          status: 'failed',
+          attempts: 2,
+        }),
+      ),
+    ).rejects.toThrow();
+    expect(await count('billing_renewals')).toBe(1);
+    expect(await count('billing_payments')).toBe(1);
+    expect(await count('billing_paid_periods')).toBe(1);
+    expect(succeeded.renewal.status).toBe('succeeded');
   });
 
   test('an early recurring renewal is rejected without an overlapping period', async () => {
@@ -354,6 +459,51 @@ describe('paid periods, subscriptions and renewals — M3-04', () => {
     expect(await count('billing_renewals')).toBe(0);
     expect(await count('billing_payments')).toBe(1);
     expect(await count('billing_paid_periods')).toBe(1);
+  });
+
+  test('provider IDs resolve to internal ledger rows for webhook correlation', async () => {
+    const user = await account('periods-provider-lookup@example.test');
+    const intent = await paymentIntent(user, {
+      providerPaymentIntentId: 'lava-lookup-intent',
+    });
+    const sub = await subscription(user, {
+      providerSubscriptionId: 'lava-lookup-subscription',
+    });
+    const renewalRow = await billing.upsertRenewal({
+      accountId: user.id,
+      provider: 'lava',
+      providerRenewalId: 'lava-lookup-renewal',
+      subscriptionId: sub.id,
+      status: 'unknown',
+      amountMinor: 1000,
+      currency: 'RUB',
+      attempts: 0,
+      occurredAt: T0,
+    });
+    expect(
+      (
+        await billing.findPaymentIntentByProviderPaymentIntentId(
+          'lava',
+          'lava-lookup-intent',
+        )
+      )?.id,
+    ).toBe(intent.id);
+    expect(
+      (
+        await billing.findSubscriptionByProviderSubscriptionId(
+          'lava',
+          'lava-lookup-subscription',
+        )
+      )?.id,
+    ).toBe(sub.id);
+    expect(
+      (
+        await billing.findRenewalByProviderRenewalId(
+          'lava',
+          'lava-lookup-renewal',
+        )
+      )?.id,
+    ).toBe(renewalRow.id);
   });
 
   test('subscription history keeps each renewal outcome and the periods it produced', async () => {

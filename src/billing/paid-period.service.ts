@@ -109,6 +109,9 @@ export class PaidPeriodService {
           'Payment does not match the stored payment intent',
         );
       }
+      await this.billing.updatePaymentIntentInTransaction(tx, intent.id, {
+        status: 'completed',
+      });
 
       let subscriptionId = input.subscriptionId ?? null;
       if (input.subscription) {
@@ -181,6 +184,18 @@ export class PaidPeriodService {
         startAt,
         endAt,
       });
+      await this.billing.appendFinancialEventInTransaction(tx, {
+        accountId: input.accountId,
+        provider: input.provider,
+        dedupeKey: `lava:payment:${payment.payment.id}:succeeded`,
+        type: 'payment_succeeded',
+        paymentId: payment.payment.id,
+        paymentIntentId: intent.id,
+        subscriptionId,
+        amountMinor: input.amountMinor,
+        currency: input.currency,
+        occurredAt: input.paidAt,
+      });
       return {
         payment: payment.payment,
         period: period.period,
@@ -231,6 +246,17 @@ export class PaidPeriodService {
       });
 
       if (input.status === 'failed') {
+        await this.billing.appendFinancialEventInTransaction(tx, {
+          accountId: input.accountId,
+          provider: input.provider,
+          dedupeKey: `lava:renewal:${renewal.id}:failed`,
+          type: 'renewal_failed',
+          subscriptionId: input.subscriptionId,
+          renewalId: renewal.id,
+          amountMinor: input.amountMinor,
+          currency: input.currency,
+          occurredAt: input.occurredAt,
+        });
         return {
           renewal,
           payment: null,
@@ -253,6 +279,18 @@ export class PaidPeriodService {
           amountMinor: input.amountMinor,
           currency: input.currency,
           paidAt: input.occurredAt,
+        });
+        await this.billing.appendFinancialEventInTransaction(tx, {
+          accountId: input.accountId,
+          provider: input.provider,
+          dedupeKey: `lava:renewal:${renewal.id}:succeeded`,
+          type: 'renewal_succeeded',
+          paymentId: payment.payment.id,
+          subscriptionId: input.subscriptionId,
+          renewalId: renewal.id,
+          amountMinor: input.amountMinor,
+          currency: input.currency,
+          occurredAt: input.occurredAt,
         });
         return {
           renewal,
@@ -290,6 +328,18 @@ export class PaidPeriodService {
         renewalId: renewal.id,
         startAt: input.occurredAt,
         endAt: new Date(input.occurredAt.getTime() + THIRTY_DAYS_MS),
+      });
+      await this.billing.appendFinancialEventInTransaction(tx, {
+        accountId: input.accountId,
+        provider: input.provider,
+        dedupeKey: `lava:renewal:${renewal.id}:succeeded`,
+        type: 'renewal_succeeded',
+        paymentId: payment.payment.id,
+        subscriptionId: input.subscriptionId,
+        renewalId: renewal.id,
+        amountMinor: input.amountMinor,
+        currency: input.currency,
+        occurredAt: input.occurredAt,
       });
       return {
         renewal,

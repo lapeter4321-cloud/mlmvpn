@@ -164,7 +164,16 @@ function renewalTransitionAllowed(
   from: RenewalStatus,
   to: RenewalStatus,
 ): boolean {
-  return from === to || from === 'unknown';
+  if (from === to) {
+    return true;
+  }
+  if (from === 'unknown') {
+    return to === 'failed' || to === 'succeeded';
+  }
+  if (from === 'failed') {
+    return to === 'succeeded';
+  }
+  return false;
 }
 
 function sameDate(a: Date, b: Date): boolean {
@@ -228,7 +237,16 @@ export class BillingRepository {
     id: string,
     patch: UpdatePaymentIntentInput,
   ): Promise<typeof billingPaymentIntents.$inferSelect> {
-    return this.database.db.transaction(async (tx) => {
+    return this.database.db.transaction((tx) =>
+      this.updatePaymentIntentInTransaction(tx, id, patch),
+    );
+  }
+
+  async updatePaymentIntentInTransaction(
+    tx: BillingTransaction,
+    id: string,
+    patch: UpdatePaymentIntentInput,
+  ): Promise<typeof billingPaymentIntents.$inferSelect> {
       const [existing] = await tx
         .select()
         .from(billingPaymentIntents)
@@ -303,7 +321,6 @@ export class BillingRepository {
         throw new NotFoundException('Payment intent not found');
       }
       return updated;
-    });
   }
 
   /**
@@ -419,9 +436,10 @@ export class BillingRepository {
 
   /**
    * Renewal id is the id of the first attempt and must not create a second
-   * financial operation. Amount/currency/occurred-at are write-once; attempts
-   * may only grow; status may move only out of unknown. Correlation ids can
-   * be filled but never cleared or changed.
+   * financial operation. Amount/currency are write-once; attempts may only
+   * grow; unknown can become failed/succeeded and failed can later succeed
+   * with the real charge time. Once succeeded, status and time are immutable.
+   * Correlation ids can be filled but never cleared or changed.
    */
   async upsertRenewal(
     input: UpsertRenewalInput,
@@ -469,15 +487,29 @@ export class BillingRepository {
       }
       if (
         existing.amountMinor !== input.amountMinor ||
-        existing.currency !== input.currency ||
+        existing.currency !== input.currency
+      ) {
+        throw new ConflictException(
+          'Renewal amount and currency cannot be changed',
+        );
+      }
+      if (
+        existing.status === 'succeeded' &&
         !sameDate(existing.occurredAt, input.occurredAt)
       ) {
         throw new ConflictException(
-          'Renewal amount, currency and time cannot be changed',
+          'A succeeded renewal time cannot be changed',
         );
       }
 
       const values: Partial<typeof billingRenewals.$inferInsert> = {};
+      if (
+        existing.status !== 'succeeded' &&
+        input.status !== 'unknown' &&
+        !sameDate(existing.occurredAt, input.occurredAt)
+      ) {
+        values.occurredAt = input.occurredAt;
+      }
       if (input.accountId !== undefined && input.accountId !== null) {
         if (existing.accountId === null) {
           values.accountId = input.accountId;
@@ -634,7 +666,19 @@ export class BillingRepository {
     event: typeof billingFinancialEvents.$inferSelect;
     created: boolean;
   }> {
-    const [created] = await this.database.db
+    return this.database.db.transaction((tx) =>
+      this.appendFinancialEventInTransaction(tx, input),
+    );
+  }
+
+  async appendFinancialEventInTransaction(
+    tx: BillingTransaction,
+    input: AppendFinancialEventInput,
+  ): Promise<{
+    event: typeof billingFinancialEvents.$inferSelect;
+    created: boolean;
+  }> {
+    const [created] = await tx
       .insert(billingFinancialEvents)
       .values({
         accountId: input.accountId ?? null,
@@ -656,7 +700,7 @@ export class BillingRepository {
       return { event: created, created: true };
     }
 
-    const [existing] = await this.database.db
+    const [existing] = await tx
       .select()
       .from(billingFinancialEvents)
       .where(eq(billingFinancialEvents.dedupeKey, input.dedupeKey));
@@ -724,6 +768,45 @@ export class BillingRepository {
     await tx.execute(
       sql`select pg_advisory_xact_lock(hashtext(${`mlmvpn:paid-periods:${accountId}`}))`,
     );
+  }
+
+  async findPaymentIntentByProviderPaymentIntentId(
+    provider: string,
+    providerPaymentIntentId: string,
+  ): Promise<typeof billingPaymentIntents.$inferSelect | undefined> {
+    return this.findPaymentIntentByProvider(provider, providerPaymentIntentId);
+  }
+
+  async findSubscriptionByProviderSubscriptionId(
+    provider: string,
+    providerSubscriptionId: string,
+  ): Promise<typeof billingSubscriptions.$inferSelect | undefined> {
+    const [row] = await this.database.db
+      .select()
+      .from(billingSubscriptions)
+      .where(
+        and(
+          eq(billingSubscriptions.provider, provider),
+          eq(billingSubscriptions.providerSubscriptionId, providerSubscriptionId),
+        ),
+      );
+    return row;
+  }
+
+  async findRenewalByProviderRenewalId(
+    provider: string,
+    providerRenewalId: string,
+  ): Promise<typeof billingRenewals.$inferSelect | undefined> {
+    const [row] = await this.database.db
+      .select()
+      .from(billingRenewals)
+      .where(
+        and(
+          eq(billingRenewals.provider, provider),
+          eq(billingRenewals.providerRenewalId, providerRenewalId),
+        ),
+      );
+    return row;
   }
 
   private async assertPaymentIntentMatches(
