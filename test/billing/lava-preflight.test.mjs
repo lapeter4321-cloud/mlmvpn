@@ -83,12 +83,33 @@ describe('Lava preflight — M3-11', () => {
     expect(result.issues).toEqual(
       expect.arrayContaining([
         'API_BASE_URL must be public HTTPS',
-        'API_BASE_URL points to a local host, not public staging',
+        'API_BASE_URL host is not public staging',
         'LAVA_WEBHOOK_AUTH is missing',
         'LAVA_OFFER_ID_ONE_TIME is missing (create the one-time Lava offer)',
         'LAVA_OFFER_ID_RECURRING is missing (create the recurring Lava offer)',
       ]),
     );
+  });
+
+  test('rejects bracketed loopback, private and unspecified API hosts', () => {
+    for (const apiUrl of [
+      'https://[::1]:8443',
+      'https://127.0.0.2',
+      'https://10.0.0.5',
+      'https://172.20.1.5',
+      'https://192.168.1.5',
+      'https://169.254.1.5',
+      'https://0.0.0.0',
+    ]) {
+      const result = checkConfig({ ...validEnv, API_BASE_URL: apiUrl });
+      expect(result.issues).toContain('API_BASE_URL host is not public staging');
+    }
+    expect(
+      checkConfig({
+        ...validEnv,
+        API_BASE_URL: 'https://198.51.100.10',
+      }).issues,
+    ).not.toContain('API_BASE_URL host is not public staging');
   });
 
   test('reports offer price or periodicity mismatch', async () => {

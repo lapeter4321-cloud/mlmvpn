@@ -8,6 +8,7 @@ import { startAuthValkey } from '../auth/helpers/valkey.mjs';
 describe('payment initiation rate limit — M3-11', () => {
   let valkey;
   let limiter;
+  let limiter2;
   let previousEnv;
 
   beforeAll(async () => {
@@ -24,11 +25,14 @@ describe('payment initiation rate limit — M3-11', () => {
       process.env[key] = value;
     }
     limiter = new PaymentRateLimiterService();
+    limiter2 = new PaymentRateLimiterService();
     await limiter.onModuleInit();
+    await limiter2.onModuleInit();
   }, 180_000);
 
   afterAll(async () => {
     limiter?.onModuleDestroy();
+    limiter2?.onModuleDestroy();
     await valkey?.stop();
     for (const [key, value] of Object.entries(previousEnv ?? {})) {
       if (value === undefined) {
@@ -56,6 +60,10 @@ describe('payment initiation rate limit — M3-11', () => {
       totalHits: 11,
     });
     expect(blocked.retryAfterSeconds).toBeGreaterThan(0);
+    // A second instance must see the same shared counter; this fails if the
+    // test silently fell back to per-process memory limits.
+    const shared = await limiter2.consume(accountId);
+    expect(shared.allowed).toBe(false);
     const otherAccount = await limiter.consume(randomUUID());
     expect(otherAccount.allowed).toBe(true);
   });

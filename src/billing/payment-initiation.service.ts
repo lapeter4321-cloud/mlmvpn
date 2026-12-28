@@ -187,12 +187,12 @@ export class PaymentInitiationService {
         if (!command || command.status !== 'pending') {
           return false;
         }
-        const updated = await this.commands.updateInTransaction(tx, command.id, {
+        const update = await this.commands.updateInTransaction(tx, command.id, {
           status: 'unknown',
           errorKind: 'process_interrupted',
           errorMessage: 'Payment creation command interrupted before completion',
         });
-        if (updated.status !== 'unknown') {
+        if (!update.applied || update.command.status !== 'unknown') {
           return false;
         }
         const intent = await this.billing.findPaymentIntentByIdInTransaction(
@@ -350,16 +350,20 @@ export class PaymentInitiationService {
       paymentUrl?: string;
     } = {},
   ): Promise<PaymentInitiationResult> {
-    const updated = await this.database.db.transaction(async (tx) => {
-      const next = await this.commands.updateInTransaction(tx, command.id, {
-        status: commandStatus,
-        ...commandPatch,
-      });
+    const outcome = await this.database.db.transaction(async (tx) => {
+      const transition = await this.commands.updateInTransaction(
+        tx,
+        command.id,
+        {
+          status: commandStatus,
+          ...commandPatch,
+        },
+      );
       // A concurrent stale-command recovery may already have moved the
       // command to unknown. Only apply the intent transition when the guarded
       // pending -> terminal update actually won.
-      if (next.status !== commandStatus) {
-        return next;
+      if (!transition.applied || transition.command.status !== commandStatus) {
+        return { command: transition.command, applied: false };
       }
       if (commandStatus === 'succeeded') {
         await this.billing.updatePaymentIntentInTransaction(tx, intent.id, {
@@ -372,9 +376,10 @@ export class PaymentInitiationService {
           status: commandStatus === 'failed' ? 'failed' : 'unknown',
         });
       }
-      return next;
+      return { command: transition.command, applied: true };
     });
-    if (updated.status !== commandStatus) {
+    const updated = outcome.command;
+    if (!outcome.applied) {
       const intentAfter = await this.billing.findPaymentIntentById(intent.id);
       if (!intentAfter) {
         throw new Error('Payment intent disappeared');

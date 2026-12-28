@@ -15,13 +15,45 @@ function webhookSecrets(env) {
     .filter((value) => value.length > 0);
 }
 
-function isLoopback(hostname) {
-  return (
-    hostname === 'localhost' ||
-    hostname === '127.0.0.1' ||
-    hostname === '::1' ||
-    hostname.endsWith('.localhost')
-  );
+function isNonPublicHost(hostname) {
+  let host = hostname.toLowerCase();
+  if (host.startsWith('[') && host.endsWith(']')) {
+    host = host.slice(1, -1);
+  }
+  if (host === 'localhost' || host.endsWith('.localhost')) {
+    return true;
+  }
+  if (
+    host === '::' ||
+    host === '::1' ||
+    host === '0:0:0:0:0:0:0:0' ||
+    host === '0:0:0:0:0:0:0:1' ||
+    host.startsWith('fe80:') ||
+    host.startsWith('fc') ||
+    host.startsWith('fd') ||
+    host.startsWith('::ffff:')
+  ) {
+    return true;
+  }
+  const octets = host.split('.');
+  if (
+    octets.length === 4 &&
+    octets.every((octet) => /^\d{1,3}$/.test(octet) && Number(octet) <= 255)
+  ) {
+    const [a, b] = octets.map(Number);
+    return (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      a >= 224 ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 198 && (b === 18 || b === 19))
+    );
+  }
+  return false;
 }
 
 const expectedOffers = [
@@ -56,8 +88,8 @@ export function checkConfig(env) {
       if (api.protocol !== 'https:') {
         issues.push('API_BASE_URL must be public HTTPS');
       }
-      if (isLoopback(api.hostname)) {
-        issues.push('API_BASE_URL points to a local host, not public staging');
+      if (isNonPublicHost(api.hostname)) {
+        issues.push('API_BASE_URL host is not public staging');
       }
     }
   }

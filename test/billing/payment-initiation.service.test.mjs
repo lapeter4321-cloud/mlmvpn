@@ -45,12 +45,19 @@ function createFakeLava() {
     },
   };
   const calls = [];
+  let beforeCall = null;
   return {
     calls,
     setResult(value) {
       result = value;
     },
+    setBeforeCall(callback) {
+      beforeCall = callback;
+    },
     async createInvoice(request) {
+      if (beforeCall) {
+        await beforeCall();
+      }
       calls.push(request);
       return result;
     },
@@ -123,6 +130,7 @@ describe('payment initiation — M3-09', () => {
   beforeEach(async () => {
     await truncateAuthTables(dbService.pool);
     fakeLava.calls.length = 0;
+    fakeLava.setBeforeCall(null);
     rateLimitAllowed = true;
     rateLimitCalls.length = 0;
     fakeLava.setResult({
@@ -154,8 +162,7 @@ describe('payment initiation — M3-09', () => {
         paymentUrl: 'https://pay.lava.test/invoice-1',
       },
     });
-    const originalCreate = fakeLava.createInvoice;
-    fakeLava.createInvoice = async (request) => {
+    fakeLava.setBeforeCall(async () => {
       duringCall = (
         await dbService.pool.query(
           `SELECT c.status AS command_status, i.status AS intent_status
@@ -163,8 +170,7 @@ describe('payment initiation — M3-09', () => {
            JOIN billing_payment_intents i ON i.id = c.payment_intent_id`,
         )
       ).rows[0];
-      return originalCreate(request);
-    };
+    });
     const first = await service.createPayment(user.id, 'one_time', 'key-1');
     expect(first).toMatchObject({
       variant: 'one_time',
@@ -197,6 +203,7 @@ describe('payment initiation — M3-09', () => {
       amount_minor: '30000',
       currency: 'RUB',
     });
+    rateLimitAllowed = false;
     const replay = await service.createPayment(user.id, 'one_time', 'key-1');
     expect(replay).toMatchObject({
       paymentIntentId: first.paymentIntentId,
@@ -204,6 +211,7 @@ describe('payment initiation — M3-09', () => {
       replayed: true,
     });
     expect(fakeLava.calls).toHaveLength(1);
+    expect(rateLimitCalls).toHaveLength(1);
   });
 
   test('recurring uses the recurring offer and SUBSCRIPTION periodicity', async () => {
@@ -341,6 +349,37 @@ describe('payment initiation — M3-09', () => {
         reason: 'network',
       },
     ]);
+  });
+
+  test('a stale recovery that wins during the provider call is not overwritten by finish', async () => {
+    const user = await paidUser('initiate-race@example.test');
+    fakeLava.setBeforeCall(async () => {
+      await dbService.pool.query(
+        `UPDATE billing_payment_commands
+         SET created_at = now() - interval '10 minutes'`,
+      );
+      await service.recoverStalePaymentCommands(10);
+    });
+    const result = await service.createPayment(user.id, 'one_time', 'key-race');
+    expect(result).toMatchObject({
+      status: 'unknown',
+      paymentUrl: null,
+    });
+    const state = await dbService.pool.query(
+      `SELECT i.status AS intent_status, i.provider_payment_intent_id,
+              c.status AS command_status
+       FROM billing_payment_intents i
+       JOIN billing_payment_commands c ON c.payment_intent_id = i.id`,
+    );
+    expect(state.rows[0]).toEqual({
+      intent_status: 'unknown',
+      provider_payment_intent_id: null,
+      command_status: 'unknown',
+    });
+    const incidents = await dbService.pool.query(
+      "SELECT count(*)::int AS count FROM integration_incidents WHERE type = 'payment_initiation'",
+    );
+    expect(incidents.rows[0].count).toBe(1);
   });
 
   test('stale pending commands become unknown, enter reconciliation incident history and do not call Lava', async () => {
