@@ -4,7 +4,8 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { and, eq } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
+import type { Database } from '../db/database.service.js';
 import { DatabaseService } from '../db/database.service.js';
 import {
   billingFinancialEvents,
@@ -14,6 +15,10 @@ import {
   billingRenewals,
   billingSubscriptions,
 } from './schema.js';
+
+export type BillingTransaction = Parameters<
+  Parameters<Database['transaction']>[0]
+>[0];
 
 type PaymentIntentType = 'one_time' | 'subscription';
 type PaymentIntentStatus =
@@ -159,7 +164,16 @@ function renewalTransitionAllowed(
   from: RenewalStatus,
   to: RenewalStatus,
 ): boolean {
-  return from === to || from === 'unknown';
+  if (from === to) {
+    return true;
+  }
+  if (from === 'unknown') {
+    return to === 'failed' || to === 'succeeded';
+  }
+  if (from === 'failed') {
+    return to === 'succeeded';
+  }
+  return false;
 }
 
 function sameDate(a: Date, b: Date): boolean {
@@ -223,7 +237,16 @@ export class BillingRepository {
     id: string,
     patch: UpdatePaymentIntentInput,
   ): Promise<typeof billingPaymentIntents.$inferSelect> {
-    return this.database.db.transaction(async (tx) => {
+    return this.database.db.transaction((tx) =>
+      this.updatePaymentIntentInTransaction(tx, id, patch),
+    );
+  }
+
+  async updatePaymentIntentInTransaction(
+    tx: BillingTransaction,
+    id: string,
+    patch: UpdatePaymentIntentInput,
+  ): Promise<typeof billingPaymentIntents.$inferSelect> {
       const [existing] = await tx
         .select()
         .from(billingPaymentIntents)
@@ -298,7 +321,6 @@ export class BillingRepository {
         throw new NotFoundException('Payment intent not found');
       }
       return updated;
-    });
   }
 
   /**
@@ -309,7 +331,15 @@ export class BillingRepository {
   async upsertSubscription(
     input: UpsertSubscriptionInput,
   ): Promise<typeof billingSubscriptions.$inferSelect> {
-    return this.database.db.transaction(async (tx) => {
+    return this.database.db.transaction((tx) =>
+      this.upsertSubscriptionInTransaction(tx, input),
+    );
+  }
+
+  async upsertSubscriptionInTransaction(
+    tx: BillingTransaction,
+    input: UpsertSubscriptionInput,
+  ): Promise<typeof billingSubscriptions.$inferSelect> {
       const [created] = await tx
         .insert(billingSubscriptions)
         .values({
@@ -402,19 +432,27 @@ export class BillingRepository {
         .where(eq(billingSubscriptions.id, existing.id))
         .returning();
       return updated ?? existing;
-    });
   }
 
   /**
    * Renewal id is the id of the first attempt and must not create a second
-   * financial operation. Amount/currency/occurred-at are write-once; attempts
-   * may only grow; status may move only out of unknown. Correlation ids can
-   * be filled but never cleared or changed.
+   * financial operation. Amount/currency are write-once; attempts may only
+   * grow; unknown can become failed/succeeded and failed can later succeed
+   * with the real charge time. Once succeeded, status and time are immutable.
+   * Correlation ids can be filled but never cleared or changed.
    */
   async upsertRenewal(
     input: UpsertRenewalInput,
   ): Promise<typeof billingRenewals.$inferSelect> {
-    return this.database.db.transaction(async (tx) => {
+    return this.database.db.transaction((tx) =>
+      this.upsertRenewalInTransaction(tx, input),
+    );
+  }
+
+  async upsertRenewalInTransaction(
+    tx: BillingTransaction,
+    input: UpsertRenewalInput,
+  ): Promise<typeof billingRenewals.$inferSelect> {
       const [created] = await tx
         .insert(billingRenewals)
         .values({
@@ -449,15 +487,29 @@ export class BillingRepository {
       }
       if (
         existing.amountMinor !== input.amountMinor ||
-        existing.currency !== input.currency ||
+        existing.currency !== input.currency
+      ) {
+        throw new ConflictException(
+          'Renewal amount and currency cannot be changed',
+        );
+      }
+      if (
+        existing.status === 'succeeded' &&
         !sameDate(existing.occurredAt, input.occurredAt)
       ) {
         throw new ConflictException(
-          'Renewal amount, currency and time cannot be changed',
+          'A succeeded renewal time cannot be changed',
         );
       }
 
       const values: Partial<typeof billingRenewals.$inferInsert> = {};
+      if (
+        existing.status !== 'succeeded' &&
+        input.status !== 'unknown' &&
+        !sameDate(existing.occurredAt, input.occurredAt)
+      ) {
+        values.occurredAt = input.occurredAt;
+      }
       if (input.accountId !== undefined && input.accountId !== null) {
         if (existing.accountId === null) {
           values.accountId = input.accountId;
@@ -498,10 +550,21 @@ export class BillingRepository {
         .where(eq(billingRenewals.id, existing.id))
         .returning();
       return updated ?? existing;
-    });
   }
 
   async recordPayment(input: RecordPaymentInput): Promise<{
+    payment: typeof billingPayments.$inferSelect;
+    created: boolean;
+  }> {
+    return this.database.db.transaction((tx) =>
+      this.recordPaymentInTransaction(tx, input),
+    );
+  }
+
+  async recordPaymentInTransaction(
+    tx: BillingTransaction,
+    input: RecordPaymentInput,
+  ): Promise<{
     payment: typeof billingPayments.$inferSelect;
     created: boolean;
   }> {
@@ -513,7 +576,7 @@ export class BillingRepository {
         'A payment requires a payment intent or a renewal',
       );
     }
-    const [created] = await this.database.db
+    const [created] = await tx
       .insert(billingPayments)
       .values({
         accountId: input.accountId,
@@ -531,7 +594,7 @@ export class BillingRepository {
       return { payment: created, created: true };
     }
 
-    const [existing] = await this.database.db
+    const [existing] = await tx
       .select()
       .from(billingPayments)
       .where(
@@ -549,6 +612,18 @@ export class BillingRepository {
     period: typeof billingPaidPeriods.$inferSelect;
     created: boolean;
   }> {
+    return this.database.db.transaction((tx) =>
+      this.recordPaidPeriodInTransaction(tx, input),
+    );
+  }
+
+  async recordPaidPeriodInTransaction(
+    tx: BillingTransaction,
+    input: RecordPaidPeriodInput,
+  ): Promise<{
+    period: typeof billingPaidPeriods.$inferSelect;
+    created: boolean;
+  }> {
     if (
       (input.paymentId ?? null) === null &&
       (input.renewalId ?? null) === null
@@ -557,7 +632,7 @@ export class BillingRepository {
         'A paid period requires a payment or a renewal',
       );
     }
-    const [created] = await this.database.db
+    const [created] = await tx
       .insert(billingPaidPeriods)
       .values({
         accountId: input.accountId,
@@ -573,7 +648,7 @@ export class BillingRepository {
       return { period: created, created: true };
     }
 
-    const [existing] = await this.database.db
+    const [existing] = await tx
       .select()
       .from(billingPaidPeriods)
       .where(
@@ -591,7 +666,19 @@ export class BillingRepository {
     event: typeof billingFinancialEvents.$inferSelect;
     created: boolean;
   }> {
-    const [created] = await this.database.db
+    return this.database.db.transaction((tx) =>
+      this.appendFinancialEventInTransaction(tx, input),
+    );
+  }
+
+  async appendFinancialEventInTransaction(
+    tx: BillingTransaction,
+    input: AppendFinancialEventInput,
+  ): Promise<{
+    event: typeof billingFinancialEvents.$inferSelect;
+    created: boolean;
+  }> {
+    const [created] = await tx
       .insert(billingFinancialEvents)
       .values({
         accountId: input.accountId ?? null,
@@ -613,7 +700,7 @@ export class BillingRepository {
       return { event: created, created: true };
     }
 
-    const [existing] = await this.database.db
+    const [existing] = await tx
       .select()
       .from(billingFinancialEvents)
       .where(eq(billingFinancialEvents.dedupeKey, input.dedupeKey));
@@ -621,6 +708,105 @@ export class BillingRepository {
       throw new Error('Could not create or find the financial event');
     }
     return { event: existing, created: false };
+  }
+
+  async findPaymentIntentByIdInTransaction(
+    tx: BillingTransaction,
+    id: string,
+  ): Promise<typeof billingPaymentIntents.$inferSelect | undefined> {
+    const [row] = await tx
+      .select()
+      .from(billingPaymentIntents)
+      .where(eq(billingPaymentIntents.id, id));
+    return row;
+  }
+
+  async findSubscriptionByIdInTransaction(
+    tx: BillingTransaction,
+    id: string,
+  ): Promise<typeof billingSubscriptions.$inferSelect | undefined> {
+    const [row] = await tx
+      .select()
+      .from(billingSubscriptions)
+      .where(eq(billingSubscriptions.id, id));
+    return row;
+  }
+
+  async findPaidPeriodByRenewalIdInTransaction(
+    tx: BillingTransaction,
+    renewalId: string,
+  ): Promise<typeof billingPaidPeriods.$inferSelect | undefined> {
+    const [row] = await tx
+      .select()
+      .from(billingPaidPeriods)
+      .where(eq(billingPaidPeriods.renewalId, renewalId));
+    return row;
+  }
+
+  async latestPaidPeriodEndInTransaction(
+    tx: BillingTransaction,
+    accountId: string,
+  ): Promise<Date | null> {
+    const [row] = await tx
+      .select({ endAt: billingPaidPeriods.endAt })
+      .from(billingPaidPeriods)
+      .where(
+        and(
+          eq(billingPaidPeriods.accountId, accountId),
+          eq(billingPaidPeriods.status, 'active'),
+        ),
+      )
+      .orderBy(desc(billingPaidPeriods.endAt))
+      .limit(1);
+    return row?.endAt ?? null;
+  }
+
+  async lockPaidPeriodsInTransaction(
+    tx: BillingTransaction,
+    accountId: string,
+  ): Promise<void> {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext(${`mlmvpn:paid-periods:${accountId}`}))`,
+    );
+  }
+
+  async findPaymentIntentByProviderPaymentIntentId(
+    provider: string,
+    providerPaymentIntentId: string,
+  ): Promise<typeof billingPaymentIntents.$inferSelect | undefined> {
+    return this.findPaymentIntentByProvider(provider, providerPaymentIntentId);
+  }
+
+  async findSubscriptionByProviderSubscriptionId(
+    provider: string,
+    providerSubscriptionId: string,
+  ): Promise<typeof billingSubscriptions.$inferSelect | undefined> {
+    const [row] = await this.database.db
+      .select()
+      .from(billingSubscriptions)
+      .where(
+        and(
+          eq(billingSubscriptions.provider, provider),
+          eq(billingSubscriptions.providerSubscriptionId, providerSubscriptionId),
+        ),
+      );
+    return row;
+  }
+
+  async findRenewalByProviderRenewalId(
+    provider: string,
+    providerRenewalId: string,
+  ): Promise<typeof billingRenewals.$inferSelect | undefined> {
+    const [row] = await this.database.db
+      .select()
+      .from(billingRenewals)
+      .where(
+        and(
+          eq(billingRenewals.provider, provider),
+          eq(billingRenewals.providerRenewalId, providerRenewalId),
+        ),
+      );
+    return row;
   }
 
   private async assertPaymentIntentMatches(

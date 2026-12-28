@@ -298,7 +298,7 @@ describe('billing ledger — M3-01', () => {
     expect(await count('billing_paid_periods')).toBe(1);
   });
 
-  test('renewal amount, time and correlation are write-once and terminal status cannot regress', async () => {
+  test('renewal amount and correlation are write-once; success captures the actual time and cannot regress', async () => {
     const user = await account('billing-renewal-state@example.test');
     const other = await account('billing-renewal-other@example.test');
     const subscription = await billing.upsertSubscription({
@@ -337,20 +337,7 @@ describe('billing ledger — M3-01', () => {
         occurredAt: RENEWAL_AT,
       }),
     ).rejects.toThrow();
-    await expect(
-      billing.upsertRenewal({
-        accountId: user.id,
-        provider: 'lava',
-        providerRenewalId: 'lava-renewal-state',
-        subscriptionId: subscription.id,
-        status: 'succeeded',
-        amountMinor: 15000,
-        currency: 'RUB',
-        attempts: 1,
-        occurredAt: new Date('2027-01-01T00:00:00.000Z'),
-      }),
-    ).rejects.toThrow();
-
+    const successAt = new Date('2027-01-01T00:00:00.000Z');
     const succeeded = await billing.upsertRenewal({
       accountId: null,
       provider: 'lava',
@@ -360,7 +347,7 @@ describe('billing ledger — M3-01', () => {
       amountMinor: 15000,
       currency: 'RUB',
       attempts: 2,
-      occurredAt: RENEWAL_AT,
+      occurredAt: successAt,
     });
     expect(succeeded).toMatchObject({
       accountId: user.id,
@@ -368,6 +355,20 @@ describe('billing ledger — M3-01', () => {
       status: 'succeeded',
       attempts: 2,
     });
+    expect(succeeded.occurredAt.toISOString()).toBe(successAt.toISOString());
+    await expect(
+      billing.upsertRenewal({
+        accountId: user.id,
+        provider: 'lava',
+        providerRenewalId: 'lava-renewal-state',
+        subscriptionId: subscription.id,
+        status: 'succeeded',
+        amountMinor: 15000,
+        currency: 'RUB',
+        attempts: 3,
+        occurredAt: RENEWAL_AT,
+      }),
+    ).rejects.toThrow();
     await expect(
       billing.upsertRenewal({
         accountId: user.id,
@@ -378,7 +379,7 @@ describe('billing ledger — M3-01', () => {
         amountMinor: 15000,
         currency: 'RUB',
         attempts: 3,
-        occurredAt: RENEWAL_AT,
+        occurredAt: successAt,
       }),
     ).rejects.toThrow();
     await expect(
