@@ -15,12 +15,12 @@
 | backlog | 0 |
 | blocked | 3 |
 | ready | 0 |
-| in_progress | 1 |
+| in_progress | 0 |
 | in_review | 0 |
 | changes_requested | 0 |
 | approved | 0 |
 | merged | 0 |
-| done | 32 |
+| done | 33 |
 | Итого | 36 |
 
 ## Пакеты
@@ -62,11 +62,11 @@
 | M3-08 | M3 | M3 exit: lifecycle financial events and missed-webhook reconciliation | done | M3-06 | APPROVE |
 | M3-09 | M3 | Production payment initiation and billing email | done | M3-01, M3-02, M3-04, M3-06, M3-08 | APPROVE |
 | M3-10 | M3 | Automatic refund/chargeback closure | blocked | M3-07 | — |
-| M3-11 | M3 | M3 hardening and M3-07 preflight | in_progress | M3-09 | — |
+| M3-11 | M3 | M3 hardening and M3-07 preflight | done | M3-09 | APPROVE |
 
 ## В работе (in_progress)
 
-- M3-11 — M3 hardening and M3-07 preflight (owner: orchestrator; с 2026-12-28)
+- нет
 
 ## На ревью (in_review)
 

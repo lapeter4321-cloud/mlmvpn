@@ -80,9 +80,9 @@ milestones:
   - Staging smoke и приёмка владельца.
   - 'Удаление аккаунта: автоматическая отмена активной Lava-подписки; начавшийся/использованный период не возвращается, будущий
     не начавшийся — по §4.4.'
-  note: M3 code packages M3-01..M3-06, M3-08, M3-09 done; M3-11 hardening/preflight in progress. M3-10 automatic refund/chargeback
-    closure is blocked until Lava exposes confirmed-chargeback and refund events/API (no operators; all automatic). M3-07
-    live remains blocked by M0-06B and still needs two offer IDs, LAVA_WEBHOOK_AUTH and public HTTPS.
+  note: M3 code packages M3-01..M3-06, M3-08, M3-09, M3-11 done. M3-07 live Lava E2E and M3-10 automatic refund/chargeback
+    closure remain blocked. M3-07 needs two Lava offer IDs, LAVA_WEBHOOK_AUTH and public HTTPS. M3-10 waits for a Lava confirmed-chargeback
+    event/API and reliable automatic refund capability; owner requires no operators and no manual path.
   owner_accepted_at: '2026-12-28'
   owner_accepted_by: owner
   owner_acceptance_ref: 'chat: принимаю m3'
@@ -3854,7 +3854,7 @@ packages:
   milestone: M3
   title: M3 hardening and M3-07 preflight
   type: hardening
-  status: in_progress
+  status: done
   depends_on:
   - M3-09
   owner: orchestrator
@@ -3887,7 +3887,20 @@ packages:
   - recovery race tests
   - preflight tests
   - mock E2E
-  evidence: []
+  evidence:
+  - 'Payment initiation rate limit: 10 new keys per 10 minutes per account, shared Valkey with memory fallback; idempotent
+    replays bypass the limiter; denial returns 429 payment_rate_limited and creates no intent/command/provider call.'
+  - Guarded payment-command transitions now return an explicit applied flag; stale recovery and finish only update intent/incident
+    when their transition won. Regression tests cover recovery winning during the provider call and shared Valkey counter.
+  - 'Lava preflight script: public HTTPS/non-public host, API key, both offer IDs, whsec webhook secrets, 30000 minor RUB/RUB,
+    read-only /health and Lava products checks for 300 RUB and ONE_TIME/MONTHLY, pagination, --offline mode; no provider writes.'
+  - 'Package scripts: pnpm preflight:lava and pnpm mock:e2e:lava (targeted mock suites).'
+  - 'Verification: full local 330/330, targeted 16/16, typecheck/lint/build, smoke worker/start, migration:check, frozen preflight
+    tests; CI 52371824406; review APPROVE after one fix cycle; PR #101 merged 69684f2.'
+  - 'Residuals: M3-07 blocked by M0-06B and missing offer IDs/LAVA_WEBHOOK_AUTH/public HTTPS; M3-10 blocked on Lava confirmed-chargeback/refund
+    capability, automatic-only; preflight hostname checks are string-based and can reject some public domains starting fc/fd
+    (minor follow-up); preflight cannot verify webhook delivery; mock:e2e:lava is a selector over existing suites and not
+    run by CI; no operators.'
   risk: No live Lava access; preflight can only validate configuration/read-only state until M0-06B.
   write_scope:
   - src/billing/
@@ -3910,12 +3923,55 @@ packages:
     by: orchestrator
     reason: rate limit, recovery race and preflight work started
     ref: M3-11
+  - from: in_progress
+    to: in_review
+    at: '2026-12-28'
+    by: orchestrator
+    reason: rate limit, race hardening, preflight and tests ready
+    ref: fa194dd
+  - from: in_review
+    to: changes_requested
+    at: '2026-12-28'
+    by: m3-11-review
+    reason: command applied flag and preflight public-host checks
+    ref: fa194dd
+  - from: changes_requested
+    to: in_progress
+    at: '2026-12-28'
+    by: orchestrator
+    reason: explicit applied transition, race test, stricter preflight
+    ref: 77ccb40
+  - from: in_progress
+    to: in_review
+    at: '2026-12-28'
+    by: orchestrator
+    reason: fixes ready
+    ref: 77ccb40
+  - from: in_review
+    to: approved
+    at: '2026-12-28'
+    by: m3-11-review
+    reason: APPROVE
+    ref: 77ccb40
+  - from: approved
+    to: merged
+    at: '2026-12-28'
+    by: orchestrator
+    reason: 'PR #101 merged'
+    ref: 69684f2fb1bb4eb10a1c3029acdb2b53a2806a09
+  - from: merged
+    to: done
+    at: '2026-12-28'
+    by: orchestrator
+    reason: M3-11 closed
+    ref: 69684f2fb1bb4eb10a1c3029acdb2b53a2806a09
   human_gate: false
   review:
     required: true
-    reviewer: null
-    verdict: null
-    base_sha: null
-    head_sha: null
-    approved_sha: null
-    ci_run: null
+    reviewer: m3-11-review
+    verdict: APPROVE
+    base_sha: 53465e52e355770ba78ce4a295a1c338f54650ac
+    head_sha: 77ccb40d23d27b8b9d40cd01397f269d9a38c33f
+    approved_sha: 77ccb40d23d27b8b9d40cd01397f269d9a38c33f
+    ci_run: GitHub Actions run 52371824406 (verify/integration/compose success) on 77ccb40; re-review APPROVE after fixing
+      applied-transition and preflight issues
