@@ -6,22 +6,22 @@
 - Проект: mlmvpn
 - Состояние: active
 - Текущий milestone: M3 — Billing and Lava (active)
-- Пакетов: 34
+- Пакетов: 36
 
 ## Сводка по статусам
 
 | Статус | Пакетов |
 | --- | ---: |
 | backlog | 0 |
-| blocked | 2 |
+| blocked | 3 |
 | ready | 0 |
-| in_progress | 0 |
+| in_progress | 1 |
 | in_review | 0 |
 | changes_requested | 0 |
 | approved | 0 |
 | merged | 0 |
 | done | 32 |
-| Итого | 34 |
+| Итого | 36 |
 
 ## Пакеты
 
@@ -61,10 +61,12 @@
 | M3-07 | M3 | Lava test-mode E2E and public HTTPS staging | blocked | M3-06, M0-06B | — |
 | M3-08 | M3 | M3 exit: lifecycle financial events and missed-webhook reconciliation | done | M3-06 | APPROVE |
 | M3-09 | M3 | Production payment initiation and billing email | done | M3-01, M3-02, M3-04, M3-06, M3-08 | APPROVE |
+| M3-10 | M3 | Automatic refund/chargeback closure | blocked | M3-07 | — |
+| M3-11 | M3 | M3 hardening and M3-07 preflight | in_progress | M3-09 | — |
 
 ## В работе (in_progress)
 
-- нет
+- M3-11 — M3 hardening and M3-07 preflight (owner: orchestrator; с 2026-12-28)
 
 ## На ревью (in_review)
 
@@ -74,6 +76,7 @@
 
 - M0-06B — External contract live access validation (причина: Ожидает: владелец предоставит CYV-доступ, когда он реально понадобится (2-месячное окно начнётся с момента предоставления); тестовый аккаунт/оффер Lava; Telegram-бот/HTTPS; домен/DNS Resend; публичный HTTPS staging для внешних callback'ов (локальный M0-10 staging для этого не подходит).)
 - M3-07 — Lava test-mode E2E and public HTTPS staging (причина: M0-06B is blocked: owner must provide Lava test account/offer, public HTTPS staging/callback, and the remaining live provider access. M3-07 cannot produce live evidence until then.)
+- M3-10 — Automatic refund/chargeback closure (причина: No operator path by owner decision. Lava contract currently exposes only chargeback.initiated and no refund initiation API; automatic confirmed-chargeback/refund behavior must be confirmed in M3-07/M0-06B.)
 
 ## Следующие eligible пакеты
 
