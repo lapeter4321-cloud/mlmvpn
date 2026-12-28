@@ -6,6 +6,7 @@ import {
   type OidcProfile,
   type OidcResolveContext,
 } from '@nestjs/authentication';
+import { DatabaseService } from '../db/database.service.js';
 import { PendingReferralService } from '../referrals/pending-referral.service.js';
 import { UsersRepository } from '../users/users.repository.js';
 import { currentOidcReferralState } from './oidc-referral.context.js';
@@ -32,6 +33,7 @@ export function requireTelegramUserId(profile: OidcProfile): number {
 export class OidcAccountLinker extends OidcAccountResolver {
   constructor(
     private readonly users: UsersRepository,
+    private readonly database: DatabaseService,
     private readonly pendingReferrals: PendingReferralService,
     registry: AuthenticationRegistry,
   ) {
@@ -64,25 +66,30 @@ export class OidcAccountLinker extends OidcAccountResolver {
       return linked.status === 'active' ? linked : null;
     }
 
-    const hadIdentity = await this.users.findIdentity('telegram', profile.subject);
-    const user = await this.users.findOrCreateTelegramUser(
-      profile.subject,
-      telegramUserId,
-    );
-
-    if (user.status !== 'active') {
+    return this.database.db.transaction(async (tx) => {
+      const result = await this.users.findOrCreateTelegramUserInTransaction(
+        tx,
+        profile.subject,
+        telegramUserId,
+      );
+      if (result.user.status !== 'active') {
+        if (state) {
+          await this.pendingReferrals.clearForOidcInTransaction(tx, state);
+        }
+        return null;
+      }
       if (state) {
-        await this.pendingReferrals.clearForOidc(state);
+        if (result.created) {
+          await this.pendingReferrals.attachForNewOidcInTransaction(
+            tx,
+            state,
+            result.user.id,
+          );
+        } else {
+          await this.pendingReferrals.clearForOidcInTransaction(tx, state);
+        }
       }
-      return null;
-    }
-    if (state) {
-      if (hadIdentity) {
-        await this.pendingReferrals.clearForOidc(state);
-      } else {
-        await this.pendingReferrals.attachForNewOidc(state, user.id);
-      }
-    }
-    return user;
+      return result.user;
+    });
   }
 }

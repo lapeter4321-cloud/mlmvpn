@@ -1,8 +1,18 @@
 import { randomBytes } from 'node:crypto';
-import { Injectable, Logger, HttpException } from '@nestjs/common';
+import { clearInterval, setInterval } from 'node:timers';
+import {
+  Injectable,
+  Logger,
+  HttpException,
+  type OnModuleDestroy,
+  type OnModuleInit,
+} from '@nestjs/common';
 import { eq, lte } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service.js';
 import { ReferralLinkService } from './referral-links.service.js';
+import {
+  type ReferralTransaction,
+} from './referrals.repository.js';
 import { ReferralService } from './referrals.service.js';
 import { pendingReferrals } from './schema.js';
 
@@ -15,8 +25,11 @@ const PENDING_REFERRAL_TTL_MS = 15 * 60 * 1000;
  * explicit attach/reparent flow.
  */
 @Injectable()
-export class PendingReferralService {
+export class PendingReferralService
+  implements OnModuleInit, OnModuleDestroy
+{
   private readonly logger = new Logger(PendingReferralService.name);
+  private cleanupTimer: NodeJS.Timeout | undefined;
 
   constructor(
     private readonly database: DatabaseService,
@@ -55,15 +68,74 @@ export class PendingReferralService {
     await this.clear(this.magicKey(handle));
   }
 
-  async attachForNewMagicLink(
+  async clearForMagicLinkInTransaction(
+    tx: ReferralTransaction,
+    handle: string,
+  ): Promise<void> {
+    await tx
+      .delete(pendingReferrals)
+      .where(eq(pendingReferrals.key, this.magicKey(handle)));
+  }
+
+  async clearForOidcInTransaction(
+    tx: ReferralTransaction,
+    state: string,
+  ): Promise<void> {
+    await tx
+      .delete(pendingReferrals)
+      .where(eq(pendingReferrals.key, this.oidcKey(state)));
+  }
+
+  async attachForNewMagicLinkInTransaction(
+    tx: ReferralTransaction,
     handle: string,
     accountId: string,
   ): Promise<boolean> {
-    return this.attachForNewAccount(this.magicKey(handle), accountId);
+    return this.attachForNewAccountInTransaction(
+      tx,
+      this.magicKey(handle),
+      accountId,
+    );
   }
 
-  async attachForNewOidc(state: string, accountId: string): Promise<boolean> {
-    return this.attachForNewAccount(this.oidcKey(state), accountId);
+  async attachForNewOidcInTransaction(
+    tx: ReferralTransaction,
+    state: string,
+    accountId: string,
+  ): Promise<boolean> {
+    return this.attachForNewAccountInTransaction(
+      tx,
+      this.oidcKey(state),
+      accountId,
+    );
+  }
+
+  onModuleInit(): void {
+    this.cleanupTimer = setInterval(() => {
+      void this.cleanupExpired().catch((error) => {
+        this.logger.warn(
+          `Pending referral cleanup failed: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      });
+    }, 5 * 60 * 1000);
+    this.cleanupTimer.unref();
+  }
+
+  onModuleDestroy(): void {
+    if (this.cleanupTimer) {
+      clearInterval(this.cleanupTimer);
+      this.cleanupTimer = undefined;
+    }
+  }
+
+  async cleanupExpired(now = new Date()): Promise<number> {
+    const deleted = await this.database.db
+      .delete(pendingReferrals)
+      .where(lte(pendingReferrals.expiresAt, now))
+      .returning({ key: pendingReferrals.key });
+    return deleted.length;
   }
 
   private async remember(key: string, token?: string): Promise<void> {
@@ -93,11 +165,12 @@ export class PendingReferralService {
       .where(eq(pendingReferrals.key, key));
   }
 
-  private async attachForNewAccount(
+  private async attachForNewAccountInTransaction(
+    tx: ReferralTransaction,
     key: string,
     accountId: string,
   ): Promise<boolean> {
-    const [pending] = await this.database.db
+    const [pending] = await tx
       .select({
         referralToken: pendingReferrals.referralToken,
         expiresAt: pendingReferrals.expiresAt,
@@ -108,17 +181,22 @@ export class PendingReferralService {
     if (!pending) {
       return false;
     }
-    await this.clear(key);
+    await tx
+      .delete(pendingReferrals)
+      .where(eq(pendingReferrals.key, key));
     if (pending.expiresAt <= new Date()) {
       return false;
     }
 
-    const inviterId = await this.links.resolveInviterId(pending.referralToken);
+    const inviterId = await this.links.resolveInviterIdInTransaction(
+      tx,
+      pending.referralToken,
+    );
     if (!inviterId) {
       return false;
     }
     try {
-      await this.referrals.setParent(accountId, inviterId);
+      await this.referrals.setParentInTransaction(tx, accountId, inviterId);
       return true;
     } catch (error) {
       if (error instanceof HttpException) {

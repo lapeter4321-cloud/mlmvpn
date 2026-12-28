@@ -1,5 +1,6 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { and, eq } from 'drizzle-orm';
+import type { Database } from '../db/database.service.js';
 import { DatabaseService } from '../db/database.service.js';
 import { externalIdentities, users } from './schema.js';
 import {
@@ -11,6 +12,7 @@ import {
 
 type UserRow = typeof users.$inferSelect;
 type ExternalIdentityRow = typeof externalIdentities.$inferSelect;
+type UserTransaction = Parameters<Parameters<Database['transaction']>[0]>[0];
 
 @Injectable()
 export class UsersRepository {
@@ -29,21 +31,45 @@ export class UsersRepository {
     return row ? toUser(row) : null;
   }
 
-  async createEmailUser(email: string): Promise<User> {
+  async findByVerifiedLoginEmailInTransaction(
+    tx: UserTransaction,
+    email: string,
+  ): Promise<User | null> {
+    const [row] = await tx
+      .select()
+      .from(users)
+      .where(eq(users.verifiedLoginEmail, normalizeLoginEmail(email)));
+    return row ? toUser(row) : null;
+  }
+
+  async createEmailUserInTransaction(
+    tx: UserTransaction,
+    email: string,
+  ): Promise<{ user: User; created: boolean }> {
     const normalized = normalizeLoginEmail(email);
-    const [created] = await this.database.db
+    const [created] = await tx
       .insert(users)
       .values({ verifiedLoginEmail: normalized, status: 'active' })
       .onConflictDoNothing({ target: users.verifiedLoginEmail })
       .returning();
     if (created) {
-      return toUser(created);
+      return { user: toUser(created), created: true };
     }
-    const existing = await this.findByVerifiedLoginEmail(normalized);
+    const existing = await this.findByVerifiedLoginEmailInTransaction(
+      tx,
+      normalized,
+    );
     if (!existing) {
       throw new ConflictException('Could not create or find the email account');
     }
-    return existing;
+    return { user: existing, created: false };
+  }
+
+  async createEmailUser(email: string): Promise<User> {
+    return this.database.db.transaction(async (tx) => {
+      const result = await this.createEmailUserInTransaction(tx, email);
+      return result.user;
+    });
   }
 
   async setBillingEmail(userId: string, email: string | null): Promise<User> {
@@ -94,55 +120,71 @@ export class UsersRepository {
    * Creates a Telegram-only account with no email. The numeric Telegram id is
    * stored separately from the OIDC subject.
    */
-  async findOrCreateTelegramUser(subject: string, telegramUserId: number): Promise<User> {
+  async findOrCreateTelegramUserInTransaction(
+    tx: UserTransaction,
+    subject: string,
+    telegramUserId: number,
+  ): Promise<{ user: User; created: boolean }> {
+    const [existingIdentity] = await tx
+      .select()
+      .from(externalIdentities)
+      .where(
+        and(
+          eq(externalIdentities.provider, 'telegram'),
+          eq(externalIdentities.subject, subject),
+        ),
+      );
+    if (existingIdentity) {
+      const [user] = await tx
+        .select()
+        .from(users)
+        .where(eq(users.id, existingIdentity.userId));
+      if (!user) {
+        throw new NotFoundException('The account linked to this Telegram identity is missing');
+      }
+      return { user: toUser(user), created: false };
+    }
+
+    const [numericIdentity] = await tx
+      .select()
+      .from(externalIdentities)
+      .where(
+        and(
+          eq(externalIdentities.provider, 'telegram'),
+          eq(externalIdentities.externalNumericId, telegramUserId),
+        ),
+      );
+    if (numericIdentity) {
+      throw new ConflictException('This Telegram user ID is already linked to another account');
+    }
+
+    const [createdUser] = await tx
+      .insert(users)
+      .values({ verifiedLoginEmail: null, status: 'active' })
+      .returning();
+    if (!createdUser) {
+      throw new ConflictException('Could not create the Telegram account');
+    }
+    await tx.insert(externalIdentities).values({
+      userId: createdUser.id,
+      provider: 'telegram',
+      subject,
+      externalNumericId: telegramUserId,
+    });
+    return { user: toUser(createdUser), created: true };
+  }
+
+  async findOrCreateTelegramUser(
+    subject: string,
+    telegramUserId: number,
+  ): Promise<User> {
     return this.database.db.transaction(async (tx) => {
-      const [existingIdentity] = await tx
-        .select()
-        .from(externalIdentities)
-        .where(
-          and(
-            eq(externalIdentities.provider, 'telegram'),
-            eq(externalIdentities.subject, subject),
-          ),
-        );
-      if (existingIdentity) {
-        const [user] = await tx
-          .select()
-          .from(users)
-          .where(eq(users.id, existingIdentity.userId));
-        if (!user) {
-          throw new NotFoundException('The account linked to this Telegram identity is missing');
-        }
-        return toUser(user);
-      }
-
-      const [numericIdentity] = await tx
-        .select()
-        .from(externalIdentities)
-        .where(
-          and(
-            eq(externalIdentities.provider, 'telegram'),
-            eq(externalIdentities.externalNumericId, telegramUserId),
-          ),
-        );
-      if (numericIdentity) {
-        throw new ConflictException('This Telegram user ID is already linked to another account');
-      }
-
-      const [createdUser] = await tx
-        .insert(users)
-        .values({ verifiedLoginEmail: null, status: 'active' })
-        .returning();
-      if (!createdUser) {
-        throw new ConflictException('Could not create the Telegram account');
-      }
-      await tx.insert(externalIdentities).values({
-        userId: createdUser.id,
-        provider: 'telegram',
+      const result = await this.findOrCreateTelegramUserInTransaction(
+        tx,
         subject,
-        externalNumericId: telegramUserId,
-      });
-      return toUser(createdUser);
+        telegramUserId,
+      );
+      return result.user;
     });
   }
 

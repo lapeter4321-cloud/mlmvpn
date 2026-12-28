@@ -5,7 +5,8 @@ import { URL, URLSearchParams } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from '@jest/globals';
 import request from 'supertest';
 import { DatabaseService } from '../../dist/db/database.service.js';
-import { ReferralRepository } from '../../dist/referrals/referrals.repository.js';
+import { PendingReferralService } from '../../dist/referrals/pending-referral.service.js';
+import { ReferralService } from '../../dist/referrals/referrals.service.js';
 import { UsersRepository } from '../../dist/users/users.repository.js';
 import { createAuthTestApp } from './helpers/app.mjs';
 import { CookieJar } from './helpers/cookies.mjs';
@@ -17,6 +18,21 @@ import {
 import { startOidcMock } from './helpers/oidc-mock.mjs';
 import { startAuthValkey } from './helpers/valkey.mjs';
 
+class TestFundingFactPort {
+  constructor() {
+    this.paid = new Set();
+    this.failNext = false;
+  }
+
+  async hasActivePaidPeriod(accountId) {
+    if (this.failNext) {
+      this.failNext = false;
+      throw new Error('simulated funding fact failure');
+    }
+    return this.paid.has(accountId);
+  }
+}
+
 describe('M1-02 auth: official Nest authentication/authorization in AppModule', () => {
   let database;
   let valkey;
@@ -26,7 +42,9 @@ describe('M1-02 auth: official Nest authentication/authorization in AppModule', 
   let mailbox;
   let dbService;
   let usersRepository;
-  let referralsRepository;
+  let referralService;
+  let pendingReferrals;
+  const fundingPort = new TestFundingFactPort();
 
   beforeAll(async () => {
     database = await startAuthDatabase();
@@ -37,12 +55,14 @@ describe('M1-02 auth: official Nest authentication/authorization in AppModule', 
       databaseUrl: database.url,
       telegramIssuer: oidc.issuer,
       valkeyUrl: valkey.url,
+      fundingFactPort: fundingPort,
     });
     server = authApp.app.getHttpServer();
     mailbox = authApp.mailbox;
     dbService = authApp.app.get(DatabaseService);
     usersRepository = authApp.app.get(UsersRepository);
-    referralsRepository = authApp.app.get(ReferralRepository);
+    referralService = authApp.app.get(ReferralService);
+    pendingReferrals = authApp.app.get(PendingReferralService);
   }, 180_000);
 
   afterAll(async () => {
@@ -55,6 +75,8 @@ describe('M1-02 auth: official Nest authentication/authorization in AppModule', 
   beforeEach(async () => {
     await truncateAuthTables(dbService.pool);
     mailbox.clear();
+    fundingPort.paid.clear();
+    fundingPort.failNext = false;
   });
 
   function get(path, jar, headers = {}) {
@@ -149,6 +171,13 @@ describe('M1-02 auth: official Nest authentication/authorization in AppModule', 
       [accountId],
     );
     return result.rows[0]?.parent_id ?? null;
+  }
+
+  async function pendingCount() {
+    const result = await dbService.pool.query(
+      'SELECT count(*)::int AS count FROM pending_referrals',
+    );
+    return result.rows[0].count;
   }
 
   async function startOidcLogin(
@@ -475,9 +504,9 @@ describe('M1-02 auth: official Nest authentication/authorization in AppModule', 
     const grandchild = await usersRepository.createEmailUser(
       'referral-delete-grandchild@example.test',
     );
-    await referralsRepository.setParent(childOne.id, parent.id);
-    await referralsRepository.setParent(childTwo.id, parent.id);
-    await referralsRepository.setParent(grandchild.id, childOne.id);
+    await referralService.setParent(childOne.id, parent.id);
+    await referralService.setParent(childTwo.id, parent.id);
+    await referralService.setParent(grandchild.id, childOne.id);
 
     const deleted = await del('/auth/account', jar);
     expect(deleted.status).toBe(204);
@@ -535,7 +564,7 @@ describe('M1-02 auth: official Nest authentication/authorization in AppModule', 
     );
 
     const [attach, deleted] = await Promise.all([
-      referralsRepository
+      referralService
         .setParent(child.id, parent.id)
         .then(() => 'attached')
         .catch(() => 'rejected'),
@@ -880,5 +909,66 @@ describe('M1-02 auth: official Nest authentication/authorization in AppModule', 
     const consume = await post('/auth/magic-link/consume', jar, { token });
     expect(consume.status).toBe(200);
     expect(await parentId((await me(jar)).id)).toBeNull();
+  });
+
+  test('magic-link registration rolls back new account when inviter attach fails', async () => {
+    const inviterJar = new CookieJar();
+    await loginWithMagicLink(inviterJar, 'atomic-magic-inviter@example.test');
+    const inviter = await me(inviterJar);
+    const link = await issueReferralLink(inviterJar);
+    const newJar = new CookieJar();
+    const message = await requestMagicLink(
+      newJar,
+      'atomic-magic-new@example.test',
+      { referralToken: link.token },
+    );
+    const token = new URL(message.url).searchParams.get('token');
+
+    fundingPort.failNext = true;
+    const failed = await post('/auth/magic-link/consume', newJar, { token });
+    expect(failed.status).toBe(500);
+    expect(
+      await usersRepository.findByVerifiedLoginEmail(
+        'atomic-magic-new@example.test',
+      ),
+    ).toBeNull();
+    expect(await pendingCount()).toBe(1);
+
+    const retried = await post('/auth/magic-link/consume', newJar, { token });
+    expect(retried.status).toBe(200);
+    expect(await parentId((await me(newJar)).id)).toBe(inviter.id);
+    expect(await pendingCount()).toBe(0);
+  });
+
+  test('OIDC registration rolls back account and identity when inviter attach fails', async () => {
+    oidc.setProfile({ sub: 'tg-atomic-failure', id: 1000000013 });
+    const inviterJar = new CookieJar();
+    await loginWithMagicLink(inviterJar, 'atomic-oidc-inviter@example.test');
+    const inviter = await me(inviterJar);
+    const link = await issueReferralLink(inviterJar);
+    const newJar = new CookieJar();
+    fundingPort.failNext = true;
+    await startOidcLogin(newJar, {
+      referralToken: link.token,
+      finishStatus: 500,
+    });
+    expect(
+      await usersRepository.findIdentity('telegram', 'tg-atomic-failure'),
+    ).toBeNull();
+
+    await startOidcLogin(newJar, { referralToken: link.token });
+    expect(await parentId((await me(newJar)).id)).toBe(inviter.id);
+  });
+
+  test('expired pending referrals are removed by the cleanup hook', async () => {
+    await dbService.pool.query(
+      `INSERT INTO pending_referrals (key, referral_token, expires_at)
+       VALUES ('magic:expired-test', 'expired-token', now() - interval '1 minute')`,
+    );
+    expect(await pendingReferrals.cleanupExpired()).toBeGreaterThanOrEqual(1);
+    const remaining = await dbService.pool.query(
+      "SELECT count(*)::int AS count FROM pending_referrals WHERE key = 'magic:expired-test'",
+    );
+    expect(remaining.rows[0].count).toBe(0);
   });
 });

@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
+import { eq } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service.js';
+import { users } from '../users/schema.js';
 import { QualificationEngine } from './qualification.engine.js';
 import {
   ReferralRepository,
@@ -22,35 +24,64 @@ export class ReferralService {
   ) {}
 
   async setParent(accountId: string, parentId: string): Promise<ParentChange> {
-    return this.database.db.transaction(async (tx) => {
-      const change = await this.referrals.setParentInTransaction(
-        tx,
-        accountId,
-        parentId,
-      );
-      if (!change.changed) {
-        return change;
-      }
+    return this.database.db.transaction((tx) =>
+      this.setParentInTransaction(tx, accountId, parentId),
+    );
+  }
 
-      // The moved account's own Q may be stale or never evaluated; refresh it
-      // first, then recalculate the old and new parent chains.
-      await this.qualification.recalculateInTransaction(tx, accountId);
-      if (
-        change.previousParentId &&
-        change.previousParentId !== parentId
-      ) {
-        await this.qualification.recalculateInTransaction(
-          tx,
-          change.previousParentId,
-        );
-      }
-      await this.qualification.recalculateInTransaction(tx, parentId);
+  /**
+   * Transaction-scoped structural change plus qualification recalculation.
+   * The caller must commit/rollback the transaction and may include other
+   * work (for example new-account registration).
+   */
+  async setParentInTransaction(
+    tx: ReferralTransaction,
+    accountId: string,
+    parentId: string,
+  ): Promise<ParentChange> {
+    const change = await this.referrals.setParentInTransaction(
+      tx,
+      accountId,
+      parentId,
+    );
+    if (!change.changed) {
       return change;
-    });
+    }
+
+    // The moved account's own Q may be stale or never evaluated; refresh it
+    // first, then recalculate the old and new parent chains.
+    await this.qualification.recalculateInTransaction(tx, accountId);
+    if (
+      change.previousParentId &&
+      change.previousParentId !== parentId
+    ) {
+      await this.qualification.recalculateInTransaction(
+        tx,
+        change.previousParentId,
+      );
+    }
+    await this.qualification.recalculateInTransaction(tx, parentId);
+    return change;
   }
 
   async recalculateForFundingChange(accountId: string): Promise<void> {
     await this.qualification.recalculate(accountId);
+  }
+
+  /**
+   * Initial/repair pass: evaluate every active account once. Recalculation is
+   * idempotent and propagates upward, so the pass can be rerun safely. Real
+   * paid-period facts arrive with the M3 FundingFactPort implementation.
+   */
+  async backfillQualifications(): Promise<number> {
+    const accounts = await this.database.db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.status, 'active'));
+    for (const account of accounts) {
+      await this.qualification.recalculate(account.id);
+    }
+    return accounts.length;
   }
 
   async removeAccountInTransaction(

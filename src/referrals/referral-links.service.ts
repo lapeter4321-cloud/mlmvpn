@@ -4,7 +4,10 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import { DatabaseService } from '../db/database.service.js';
 import { users } from '../users/schema.js';
-import { ReferralRepository } from './referrals.repository.js';
+import {
+  ReferralRepository,
+  type ReferralTransaction,
+} from './referrals.repository.js';
 import { ReferralService } from './referrals.service.js';
 import { referralLinks } from './schema.js';
 
@@ -72,6 +75,21 @@ export class ReferralLinkService {
 
   async resolveInviterId(token: string): Promise<string | null> {
     return this.findActiveInviter(token);
+  }
+
+  async resolveInviterIdInTransaction(
+    tx: ReferralTransaction,
+    token: string,
+  ): Promise<string | null> {
+    const [row] = await tx
+      .select({
+        accountId: referralLinks.accountId,
+        status: users.status,
+      })
+      .from(referralLinks)
+      .innerJoin(users, eq(users.id, referralLinks.accountId))
+      .where(eq(referralLinks.token, token));
+    return row?.status === 'active' ? row.accountId : null;
   }
 
   /**
