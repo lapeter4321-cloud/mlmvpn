@@ -62,7 +62,8 @@ milestones:
     корнями (DEC-0012/0013).
   - Конкурентные тесты, property-based тесты леса, отсутствие циклов.
   - Staging smoke и приёмка владельца.
-  note: All M2 packages done. M2 awaits owner acceptance; M3 real funding port and Q backfill are follow-ups outside M2.
+  note: M2-06 hardening added after owner chose to fix residuals before closing; M3 real FundingFactPort and Q backfill after
+    real facts remain future.
   owner_accepted_at: '2026-12-27'
   owner_accepted_by: owner
   owner_acceptance_ref: 'chat: Принимаю план M2'
@@ -2570,3 +2571,80 @@ packages:
     head_sha: 5da5547242c0880eb864f45618cb83b4ff628056
     approved_sha: 5da5547242c0880eb864f45618cb83b4ff628056
     ci_run: GitHub Actions run 52229742039 (verify/integration/compose success) on 5da5547
+- id: M2-06
+  milestone: M2
+  title: 'M2 hardening: atomic registration, qualification backfill and cleanup'
+  type: hardening
+  status: in_progress
+  depends_on:
+  - M2-04
+  - M2-05
+  owner: orchestrator
+  goal: 'Закрыть технические долги M2 до приёмки: атомарная регистрация с инвайтером, backfill квалификации, граница write-API
+    и очистка pending-ссылок.'
+  scope_in:
+  - atomic new-account creation + inviter attach in one DB transaction for magic-link and Telegram OIDC
+  - qualification backfill command/entry point for active accounts using FundingFactPort
+  - ReferralsModule no longer exports write repository to other modules; production writes go through services
+  - periodic cleanup of expired pending_referrals
+  - rollback/regression/property tests
+  scope_out:
+  - real Lava/Payment Ledger FundingFactPort (M3)
+  - production deploy (M8)
+  - frontend (M7)
+  inputs:
+  - docs/ARCHITECTURE_BASELINE.md §4.8, §4.9, §12.3
+  - M2-03..M2-05 reviews and residuals
+  - DEC-0012, DEC-0013, DEC-0030
+  deliverables:
+  - atomic registration
+  - backfill command
+  - module boundary
+  - pending cleanup
+  - tests
+  acceptance:
+  - Сбой attach откатывает создание нового аккаунта; успешная регистрация и attach коммитятся одной транзакцией (magic-link
+    и OIDC).
+  - Backfill заполняет Q для активных аккаунтов и может быть запущен командой; реальные оплаченные факты остаются M3.
+  - ReferralsModule не экспортирует write-repository; все production-изменения леса идут через сервис с пересчётом.
+  - Истёкшие pending_referrals удаляются фоновой периодической очисткой; тесты и staging evidence.
+  tests:
+  - rollback transaction test
+  - backfill test
+  - module boundary test
+  - cleanup test
+  evidence: []
+  risk: Atomicity touches src/users; OIDC transaction path must preserve existing conflict semantics. Real FundingFactPort
+    cannot be completed without M3 payment ledger.
+  write_scope:
+  - src/users/
+  - src/auth/
+  - src/referrals/
+  - test/auth/
+  - test/referrals/
+  - scripts/
+  - package.json
+  critical: true
+  blocked_reason: null
+  history:
+  - from: backlog
+    to: ready
+    at: '2026-12-28'
+    by: owner
+    reason: owner directed closing residuals by fixing them
+    ref: 'chat: закрыть это исправить'
+  - from: ready
+    to: in_progress
+    at: '2026-12-28'
+    by: orchestrator
+    reason: started M2-06 hardening
+    ref: M2 active
+  human_gate: false
+  review:
+    required: true
+    reviewer: null
+    verdict: null
+    base_sha: null
+    head_sha: null
+    approved_sha: null
+    ci_run: null
