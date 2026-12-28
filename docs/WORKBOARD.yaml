@@ -80,7 +80,8 @@ milestones:
   - Staging smoke и приёмка владельца.
   - 'Удаление аккаунта: автоматическая отмена активной Lava-подписки; начавшийся/использованный период не возвращается, будущий
     не начавшийся — по §4.4.'
-  note: M3 plan accepted; M3-01 started. M3-07 live Lava E2E remains gated by M0-06B (test offer/account + public HTTPS).
+  note: M3 active. M3-01 done (Payment Ledger); M3-02 next. M3-07 live Lava E2E remains gated by M0-06B (test offer/account
+    + public HTTPS).
   owner_accepted_at: '2026-12-28'
   owner_accepted_by: owner
   owner_acceptance_ref: 'chat: принимаю m3'
@@ -2713,7 +2714,7 @@ packages:
   milestone: M3
   title: Payment Ledger and billing model
   type: feature
-  status: in_progress
+  status: done
   depends_on:
   - M2-06
   owner: orchestrator
@@ -2741,7 +2742,21 @@ packages:
   tests:
   - repository/idempotency tests
   - constraint tests
-  evidence: []
+  evidence:
+  - 'Billing ledger tables: billing_payment_intents, billing_payments, billing_subscriptions, billing_renewals, billing_paid_periods,
+    billing_financial_events; migration 0008_billing_ledger.sql.'
+  - 'Unique/idempotency: payment intent by idempotency key and provider id; one payment per paymentIntentId/renewal id; one
+    paid period per payment/renewal; subscription/renewal provider ids unique; financial events by dedupeKey.'
+  - 'Guarded writes: payment intent provider id/URL/terminal status write-once; subscription offer/firstPaymentIntentId/terminal
+    status; renewal amount/currency/occurredAt/correlation/terminal status; attempts monotonic; SELECT FOR UPDATE + explicit
+    changed-field writes for atomic upserts.'
+  - Money preserved in minor units; currency length and non-negative amount checks; source XOR constraints; paid period time
+    order.
+  - 'Tests: billing 8/8 (conflicting intent requests, state regressions, write-once fields, duplicate payment/period, source
+    and money constraints, events); full 214/214; CI 52291545071; review APPROVE; PR #77 merged c9180b4.'
+  - 'Residuals: no DB CHECKs for status/type enums; no provider-id lookup methods yet (M3-02/03); recordPayment/recordPaidPeriod
+    consistency checks deferred to callers; financial event immutability by convention; no concurrency-specific test; live
+    Lava enum mapping unverified until M3-07.'
   risk: Смешение ledger и периодов может привести к двойному начислению; сначала фиксируем границы.
   write_scope:
   - src/billing/
@@ -2762,15 +2777,57 @@ packages:
     by: orchestrator
     reason: started M3-01 Payment Ledger
     ref: M3 active
+  - from: in_progress
+    to: in_review
+    at: '2026-12-28'
+    by: orchestrator
+    reason: M3-01 ledger implementation ready
+    ref: 8758fcb
+  - from: in_review
+    to: changes_requested
+    at: '2026-12-28'
+    by: m3-01-review
+    reason: write-once/terminal guards and atomic upserts required
+    ref: 8758fcb
+  - from: changes_requested
+    to: in_progress
+    at: '2026-12-28'
+    by: orchestrator
+    reason: guarded state transitions, row locks, expanded tests
+    ref: ab2d461
+  - from: in_progress
+    to: in_review
+    at: '2026-12-28'
+    by: orchestrator
+    reason: fixes ready
+    ref: ab2d461
+  - from: in_review
+    to: approved
+    at: '2026-12-28'
+    by: m3-01-review
+    reason: APPROVE
+    ref: ab2d461
+  - from: approved
+    to: merged
+    at: '2026-12-28'
+    by: orchestrator
+    reason: 'PR #77 merged'
+    ref: c9180b49d624be8e07ad3c6363d7094ba92fdcbe
+  - from: merged
+    to: done
+    at: '2026-12-28'
+    by: orchestrator
+    reason: M3-01 closed
+    ref: c9180b49d624be8e07ad3c6363d7094ba92fdcbe
   human_gate: false
   review:
     required: true
-    reviewer: null
-    verdict: null
-    base_sha: null
-    head_sha: null
-    approved_sha: null
-    ci_run: null
+    reviewer: m3-01-review
+    verdict: APPROVE
+    base_sha: 9a249268a3b6edd9033a4e6a54c0b51d27b97a11
+    head_sha: ab2d46148679c7cea97987cf8ff2bb1dd1a5f9bf
+    approved_sha: ab2d46148679c7cea97987cf8ff2bb1dd1a5f9bf
+    ci_run: GitHub Actions run 52291545071 (verify/integration/compose success) on ab2d461
 - id: M3-02
   milestone: M3
   title: Lava API v1.24/v3 adapter and invoice/payment creation
