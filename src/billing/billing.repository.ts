@@ -7,6 +7,7 @@ import {
 import { and, desc, eq, sql } from 'drizzle-orm';
 import type { Database } from '../db/database.service.js';
 import { DatabaseService } from '../db/database.service.js';
+import { users } from '../users/schema.js';
 import {
   billingFinancialEvents,
   billingPaidPeriods,
@@ -73,6 +74,8 @@ export interface UpsertSubscriptionInput {
   firstPaymentIntentId?: string | null;
   status?: SubscriptionStatus;
   accessEndsAt?: Date | null;
+  nextChargeAt?: Date | null;
+  cancelledAt?: Date | null;
 }
 
 export interface UpsertRenewalInput {
@@ -156,6 +159,9 @@ function subscriptionTransitionAllowed(
   }
   if (from === 'failed') {
     return to === 'cancelled' || to === 'expired';
+  }
+  if (from === 'cancelled') {
+    return to === 'expired';
   }
   return false;
 }
@@ -350,6 +356,8 @@ export class BillingRepository {
           firstPaymentIntentId: input.firstPaymentIntentId ?? null,
           status: input.status ?? 'active',
           accessEndsAt: input.accessEndsAt ?? null,
+          nextChargeAt: input.nextChargeAt ?? null,
+          cancelledAt: input.cancelledAt ?? null,
         })
         .onConflictDoNothing()
         .returning();
@@ -420,6 +428,25 @@ export class BillingRepository {
           (mayShorten && !sameDate(existing.accessEndsAt, input.accessEndsAt));
         if (shouldUpdate) {
           values.accessEndsAt = input.accessEndsAt;
+        }
+      }
+      if (input.nextChargeAt !== undefined) {
+        if (input.nextChargeAt === null) {
+          if (existing.nextChargeAt !== null) {
+            values.nextChargeAt = null;
+          }
+        } else if (
+          existing.nextChargeAt === null ||
+          !sameDate(existing.nextChargeAt, input.nextChargeAt)
+        ) {
+          values.nextChargeAt = input.nextChargeAt;
+        }
+      }
+      if (input.cancelledAt !== undefined && input.cancelledAt !== null) {
+        if (existing.cancelledAt === null) {
+          values.cancelledAt = input.cancelledAt;
+        } else if (!sameDate(existing.cancelledAt, input.cancelledAt)) {
+          throw new ConflictException('Subscription cancellation time cannot be changed');
         }
       }
 
@@ -802,6 +829,72 @@ export class BillingRepository {
       );
   }
 
+  async findSubscriptionByProviderSubscriptionIdInTransaction(
+    tx: BillingTransaction,
+    provider: string,
+    providerSubscriptionId: string,
+  ): Promise<typeof billingSubscriptions.$inferSelect | undefined> {
+    const [row] = await tx
+      .select()
+      .from(billingSubscriptions)
+      .where(
+        and(
+          eq(billingSubscriptions.provider, provider),
+          eq(
+            billingSubscriptions.providerSubscriptionId,
+            providerSubscriptionId,
+          ),
+        ),
+      );
+    return row;
+  }
+
+  async findActiveSubscriptionsForDeletedAccounts(
+    limit = 50,
+  ): Promise<(typeof billingSubscriptions.$inferSelect)[]> {
+    const rows = await this.database.db
+      .select({ subscription: billingSubscriptions })
+      .from(billingSubscriptions)
+      .innerJoin(users, eq(users.id, billingSubscriptions.accountId))
+      .where(
+        and(
+          eq(billingSubscriptions.provider, 'lava'),
+          eq(billingSubscriptions.status, 'active'),
+          eq(users.status, 'deleted'),
+        ),
+      )
+      .limit(limit);
+    return rows.map((row) => row.subscription);
+  }
+
+  async findFutureActivePaidPeriods(
+    accountId: string,
+    after: Date,
+  ): Promise<(typeof billingPaidPeriods.$inferSelect)[]> {
+    return this.database.db
+      .select()
+      .from(billingPaidPeriods)
+      .where(
+        and(
+          eq(billingPaidPeriods.accountId, accountId),
+          eq(billingPaidPeriods.status, 'active'),
+          sql`${billingPaidPeriods.startAt} > ${after}`,
+        ),
+      )
+      .orderBy(billingPaidPeriods.startAt);
+  }
+
+  async isAccountActiveInTransaction(
+    tx: BillingTransaction,
+    accountId: string,
+  ): Promise<boolean> {
+    const [account] = await tx
+      .select({ status: users.status })
+      .from(users)
+      .where(eq(users.id, accountId));
+    return account?.status === 'active';
+  }
+
   async findSubscriptionByIdInTransaction(
     tx: BillingTransaction,
     id: string,
@@ -849,6 +942,26 @@ export class BillingRepository {
     await tx.execute(
       sql`select pg_advisory_xact_lock(hashtext(${`mlmvpn:paid-periods:${accountId}`}))`,
     );
+  }
+
+  async findPaymentIntentById(
+    id: string,
+  ): Promise<typeof billingPaymentIntents.$inferSelect | undefined> {
+    const [row] = await this.database.db
+      .select()
+      .from(billingPaymentIntents)
+      .where(eq(billingPaymentIntents.id, id));
+    return row;
+  }
+
+  async findSubscriptionById(
+    id: string,
+  ): Promise<typeof billingSubscriptions.$inferSelect | undefined> {
+    const [row] = await this.database.db
+      .select()
+      .from(billingSubscriptions)
+      .where(eq(billingSubscriptions.id, id));
+    return row;
   }
 
   async findPaymentIntentByProviderPaymentIntentId(

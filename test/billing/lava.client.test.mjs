@@ -488,6 +488,84 @@ describe('Lava API client — M3-02 contract (1.24.0)', () => {
     expect(mock.requests).toHaveLength(0);
   });
 
+  test('payment intent search and renewal list normalize paging and correlation fields', async () => {
+    mock.setHandler(({ req, res }) => {
+      if (req.url.startsWith('/api/v1/payment-intents/search?')) {
+        jsonResponse(res, 200, {
+          data: [
+            {
+              id: 'pi_search',
+              type: 'ONE_TIME',
+              status: 'COMPLETED',
+              subscriptionId: null,
+              amount: { currency: 'RUB', total: 120 },
+              buyer: { email: 'buyer@example.test' },
+              product: {
+                type: 'DIGITAL_PRODUCT',
+                offer: { id: 'offer-1', name: 'Offer' },
+              },
+              createdAt: '2026-12-01T00:00:00.000Z',
+              processedAt: '2026-12-01T00:01:00.000Z',
+            },
+          ],
+          hasMore: false,
+        });
+        return;
+      }
+      if (req.url.startsWith('/api/v1/renewals?')) {
+        jsonResponse(res, 200, {
+          data: [
+            {
+              id: 'rn_search',
+              subscriptionId: 'sub_1',
+              status: 'COMPLETED',
+              amount: { currency: 'RUB', total: 150 },
+              attempts: { count: 1, max: 3 },
+              createdAt: '2026-12-01T00:00:00.000Z',
+              processedAt: '2026-12-01T00:01:00.000Z',
+            },
+          ],
+          hasMore: true,
+        });
+        return;
+      }
+      jsonResponse(res, 404, { error: 'not found' });
+    });
+
+    const search = await client.searchPaymentIntents('buyer+tag@example.test');
+    expect(search).toMatchObject({
+      status: 'success',
+      data: {
+        hasMore: false,
+        data: [
+          {
+            id: 'pi_search',
+            buyerEmail: 'buyer@example.test',
+            productOfferId: 'offer-1',
+            productType: 'DIGITAL_PRODUCT',
+          },
+        ],
+      },
+    });
+    const renewal = await client.listRenewals({
+      subscriptionId: 'sub_1',
+      limit: 25,
+    });
+    expect(renewal).toMatchObject({
+      status: 'success',
+      data: {
+        hasMore: true,
+        data: [{ id: 'rn_search', subscriptionId: 'sub_1', status: 'COMPLETED' }],
+      },
+    });
+    expect(mock.requests[0].url).toContain(
+      '/api/v1/payment-intents/search?query=buyer%2Btag%40example.test',
+    );
+    expect(mock.requests[1].url).toBe(
+      '/api/v1/renewals?subscriptionId=sub_1&limit=25',
+    );
+  });
+
   test('invalid request is rejected locally without an HTTP call', async () => {
     const result = await client.createInvoice({
       offerId: '',
