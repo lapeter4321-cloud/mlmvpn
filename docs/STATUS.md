@@ -6,13 +6,13 @@
 - Проект: mlmvpn
 - Состояние: active
 - Текущий milestone: M2 — Referral and qualification (active)
-- Пакетов: 25
+- Пакетов: 32
 
 ## Сводка по статусам
 
 | Статус | Пакетов |
 | --- | ---: |
-| backlog | 0 |
+| backlog | 7 |
 | blocked | 1 |
 | ready | 0 |
 | in_progress | 0 |
@@ -21,7 +21,7 @@
 | approved | 0 |
 | merged | 0 |
 | done | 24 |
-| Итого | 25 |
+| Итого | 32 |
 
 ## Пакеты
 
@@ -52,6 +52,13 @@
 | M2-04 | M2 | Qualification recalculation, concurrency/property tests and staging smoke | done | M2-02, M2-03, M1-04 | APPROVE |
 | M2-05 | M2 | New-account registration through referral token | done | M1-02, M1-03, M2-02 | APPROVE |
 | M2-06 | M2 | M2 hardening: atomic registration, qualification backfill and cleanup | done | M2-04, M2-05 | APPROVE |
+| M3-01 | M3 | Payment Ledger and billing model | backlog | M2-06 | — |
+| M3-02 | M3 | Lava API v1.24/v3 adapter and invoice/payment creation | backlog | M3-01, M0-06A | — |
+| M3-03 | M3 | Lava webhook v3 inbox, signature and quarantine | backlog | M3-01, M3-02 | — |
+| M3-04 | M3 | Paid periods, subscriptions and renewals | backlog | M3-01, M3-02, M3-03 | — |
+| M3-05 | M3 | Refunds, chargebacks, real FundingFactPort and deletion cancellation | backlog | M3-04, M2-04, M2-06, M1-04, M0-13 | — |
+| M3-06 | M3 | Reconciliation and integration incidents | backlog | M3-05 | — |
+| M3-07 | M3 | Lava test-mode E2E and public HTTPS staging | backlog | M3-06, M0-06B | — |
 
 ## В работе (in_progress)
 
