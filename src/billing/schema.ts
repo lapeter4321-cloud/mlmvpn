@@ -69,6 +69,64 @@ export const billingPaymentIntents = pgTable(
   ],
 );
 
+/**
+ * Durable creation command for a Lava invoice. It is committed in the same
+ * transaction as the internal payment intent, before POST /api/v3/invoice.
+ * Pending commands are marked unknown after a crash and then reconciled by
+ * provider read/search; they are never blindly re-sent.
+ */
+export const billingPaymentCommands = pgTable(
+  'billing_payment_commands',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    paymentIntentId: uuid('payment_intent_id')
+      .notNull()
+      .unique()
+      .references(() => billingPaymentIntents.id, { onDelete: 'restrict' }),
+    accountId: uuid('account_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    provider: text('provider').notNull(),
+    variant: text('variant', {
+      enum: ['one_time', 'recurring'],
+    }).notNull(),
+    offerId: text('offer_id').notNull(),
+    amountMinor: bigint('amount_minor', { mode: 'number' }).notNull(),
+    currency: text('currency').notNull(),
+    status: text('status', {
+      enum: ['pending', 'succeeded', 'failed', 'unknown'],
+    })
+      .notNull()
+      .default('pending'),
+    providerPaymentIntentId: text('provider_payment_intent_id'),
+    errorKind: text('error_kind'),
+    errorMessage: text('error_message'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    index('billing_payment_commands_status_created_idx').on(
+      table.status,
+      table.createdAt,
+    ),
+    index('billing_payment_commands_account_idx').on(table.accountId),
+    check(
+      'billing_payment_commands_amount_nonnegative',
+      sql`${table.amountMinor} >= 0`,
+    ),
+    check(
+      'billing_payment_commands_currency_len',
+      sql`char_length(${table.currency}) = 3`,
+    ),
+    check(
+      'billing_payment_commands_status_check',
+      sql`${table.status} in ('pending', 'succeeded', 'failed', 'unknown')`,
+    ),
+  ],
+);
+
 export const billingSubscriptions = pgTable(
   'billing_subscriptions',
   {

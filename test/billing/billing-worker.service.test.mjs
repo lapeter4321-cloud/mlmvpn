@@ -248,6 +248,7 @@ describe('billing worker, reconciliation and incidents — M3-06/M3-08', () => {
       dbService,
       processor,
       reconciliation,
+      { recoverStalePaymentCommands: async () => 0 },
       incidents,
     );
     cancellation = new LavaSubscriptionCancellationService(
