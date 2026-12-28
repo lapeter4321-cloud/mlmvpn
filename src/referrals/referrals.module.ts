@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { DatabaseModule } from '../db/database.module.js';
+import { BillingFundingFactPort } from './billing-funding-fact.port.js';
 import { FUNDING_FACT_PORT } from './funding-fact.port.js';
-import { NoPaidFundingFactPort } from './no-paid-funding-fact.port.js';
 import { PendingReferralService } from './pending-referral.service.js';
 import { QualificationEngine } from './qualification.engine.js';
 import { ReferralLinkService } from './referral-links.service.js';
@@ -18,7 +18,7 @@ import { ReferralService } from './referrals.service.js';
     QualificationEngine,
     {
       provide: FUNDING_FACT_PORT,
-      useClass: NoPaidFundingFactPort,
+      useClass: BillingFundingFactPort,
     },
     ReferralService,
     ReferralLinkService,

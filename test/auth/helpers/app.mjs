@@ -5,6 +5,7 @@ import { Test } from '@nestjs/testing';
 import { InMemoryMailTransport, MailTransport } from '@nestjs/mail';
 import { AppModule } from '../../../dist/app.module.js';
 import { configureApp } from '../../../dist/app.setup.js';
+import { LavaClient } from '../../../dist/billing/lava/lava.client.js';
 import { FUNDING_FACT_PORT } from '../../../dist/referrals/funding-fact.port.js';
 
 const TEST_ENV = {
@@ -27,6 +28,7 @@ export async function createAuthTestApp({
   valkeyUrl,
   rateLimit,
   fundingFactPort,
+  lavaClient,
 }) {
   const env = {
     ...TEST_ENV,
@@ -70,6 +72,9 @@ export async function createAuthTestApp({
       builder = builder
         .overrideProvider(FUNDING_FACT_PORT)
         .useValue(fundingFactPort);
+    }
+    if (lavaClient) {
+      builder = builder.overrideProvider(LavaClient).useValue(lavaClient);
     }
     const moduleRef = await builder.compile();
     app = moduleRef.createNestApplication();

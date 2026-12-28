@@ -10,6 +10,7 @@ import {
 } from './auth.controller.js';
 import { DrizzleAuthenticationStore } from './drizzle-authentication.store.js';
 import { AccountDeletionService } from './account-deletion.service.js';
+import { BillingModule } from '../billing/billing.module.js';
 import { AuthRateLimitModule } from './auth-rate-limit.module.js';
 import { MagicLinkMailer } from './magic-link.handler.js';
 import { OidcAccountLinker } from './oidc-account.linker.js';
@@ -17,7 +18,13 @@ import { SessionAuth } from './session-auth.provider.js';
 import { UserPolicy } from './user.policy.js';
 
 @Module({
-  imports: [DatabaseModule, UsersModule, AuthRateLimitModule, ReferralsModule],
+  imports: [
+    DatabaseModule,
+    UsersModule,
+    AuthRateLimitModule,
+    ReferralsModule,
+    BillingModule,
+  ],
   controllers: [
     MagicLinkController,
     OidcController,

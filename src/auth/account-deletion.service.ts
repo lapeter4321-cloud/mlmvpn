@@ -2,6 +2,7 @@ import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { SignInService } from '@nestjs/authentication';
 import { Outbox } from '@nestjs/outbox';
 import { and, eq } from 'drizzle-orm';
+import { LavaSubscriptionCancellationService } from '../billing/lava-subscription-cancellation.service.js';
 import { DatabaseService } from '../db/database.service.js';
 import {
   ACCOUNT_DELETED_TOPIC,
@@ -19,6 +20,7 @@ export class AccountDeletionService {
     private readonly outbox: Outbox,
     private readonly referrals: ReferralService,
     private readonly signInService: SignInService,
+    private readonly subscriptionCancellation: LavaSubscriptionCancellationService,
   ) {}
 
   async deleteAccount(userId: string): Promise<void> {
@@ -68,6 +70,18 @@ export class AccountDeletionService {
       // cleanup instead of turning a terminal deletion into a failed response.
       this.logger.error(
         `Failed to revoke sessions after account deletion for ${userId}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
+
+    try {
+      await this.subscriptionCancellation.cancelForDeletedAccount(userId);
+    } catch (error) {
+      // Deletion is terminal. Unknown/error cancellations are recorded as
+      // integration incidents by the cancellation service; a throw here is an
+      // infrastructure failure worth logging, not a reason to undo deletion.
+      this.logger.error(
+        `Failed to initiate Lava subscription cancellation for ${userId}`,
         error instanceof Error ? error.stack : String(error),
       );
     }

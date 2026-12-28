@@ -347,3 +347,51 @@ export const webhookEvents = pgTable(
     ),
   ],
 );
+
+/**
+ * Durable integration incident for outcomes that need reconciliation or an
+ * operator decision. M3-05 records unknown subscription cancellations; M3-06
+ * builds the reconciliation/operator workflow on top of the same records.
+ */
+export const integrationIncidents = pgTable(
+  'integration_incidents',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    provider: text('provider').notNull(),
+    type: text('type').notNull(),
+    dedupeKey: text('dedupe_key').notNull().unique(),
+    accountId: uuid('account_id').references(() => users.id, {
+      onDelete: 'restrict',
+    }),
+    subscriptionId: uuid('subscription_id').references(
+      () => billingSubscriptions.id,
+      { onDelete: 'restrict' },
+    ),
+    providerSubscriptionId: text('provider_subscription_id'),
+    status: text('status', { enum: ['open', 'resolved'] })
+      .notNull()
+      .default('open'),
+    reason: text('reason').notNull(),
+    details: jsonb('details'),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+  },
+  (table) => [
+    index('integration_incidents_status_created_idx').on(
+      table.status,
+      table.createdAt,
+    ),
+    index('integration_incidents_account_idx').on(table.accountId),
+    check(
+      'integration_incidents_status_check',
+      sql`${table.status} in ('open', 'resolved')`,
+    ),
+  ],
+);

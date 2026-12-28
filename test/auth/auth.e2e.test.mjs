@@ -33,6 +33,18 @@ class TestFundingFactPort {
   }
 }
 
+const lavaCalls = [];
+let lavaCancelResult = {
+  status: 'success',
+  data: { subscription: null },
+};
+const fakeLavaClient = {
+  async cancelSubscription(providerSubscriptionId) {
+    lavaCalls.push(providerSubscriptionId);
+    return lavaCancelResult;
+  },
+};
+
 describe('M1-02 auth: official Nest authentication/authorization in AppModule', () => {
   let database;
   let valkey;
@@ -56,6 +68,7 @@ describe('M1-02 auth: official Nest authentication/authorization in AppModule', 
       telegramIssuer: oidc.issuer,
       valkeyUrl: valkey.url,
       fundingFactPort: fundingPort,
+      lavaClient: fakeLavaClient,
     });
     server = authApp.app.getHttpServer();
     mailbox = authApp.mailbox;
@@ -77,6 +90,11 @@ describe('M1-02 auth: official Nest authentication/authorization in AppModule', 
     mailbox.clear();
     fundingPort.paid.clear();
     fundingPort.failNext = false;
+    lavaCalls.length = 0;
+    lavaCancelResult = {
+      status: 'success',
+      data: { subscription: null },
+    };
   });
 
   function get(path, jar, headers = {}) {
@@ -446,6 +464,72 @@ describe('M1-02 auth: official Nest authentication/authorization in AppModule', 
     });
     expect(response.status).toBe(403);
     expect((await me(jar)).id).toBe(user.id);
+  });
+
+  test('account deletion cancels an active Lava subscription', async () => {
+    const jar = new CookieJar();
+    await loginWithMagicLink(jar, 'delete-lava@example.test');
+    const user = await me(jar);
+    const providerSubscriptionId = `lava-sub-${randomUUID()}`;
+    await dbService.pool.query(
+      `INSERT INTO billing_subscriptions
+        (account_id, provider, provider_subscription_id, status)
+       VALUES ($1, 'lava', $2, 'active')`,
+      [user.id, providerSubscriptionId],
+    );
+    const deleted = await del('/auth/account', jar);
+    expect(deleted.status).toBe(204);
+    expect(lavaCalls).toEqual([providerSubscriptionId]);
+    const incidentCount = await dbService.pool.query(
+      'SELECT count(*)::int AS count FROM integration_incidents',
+    );
+    expect(incidentCount.rows[0].count).toBe(0);
+  });
+
+  test('deletion stays terminal when Lava cancellation outcome is unknown and records an incident', async () => {
+    const jar = new CookieJar();
+    await loginWithMagicLink(jar, 'delete-lava-unknown@example.test');
+    const user = await me(jar);
+    const providerSubscriptionId = `lava-sub-${randomUUID()}`;
+    await dbService.pool.query(
+      `INSERT INTO billing_subscriptions
+        (account_id, provider, provider_subscription_id, status)
+       VALUES ($1, 'lava', $2, 'active')`,
+      [user.id, providerSubscriptionId],
+    );
+    lavaCancelResult = {
+      status: 'unknown',
+      error: {
+        kind: 'network',
+        message: 'Lava API request timed out',
+        code: null,
+        httpStatus: null,
+        details: null,
+        retryAfterSeconds: null,
+      },
+    };
+    const deleted = await del('/auth/account', jar);
+    expect(deleted.status).toBe(204);
+    expect(lavaCalls).toEqual([providerSubscriptionId]);
+    const status = await dbService.pool.query(
+      'SELECT status FROM users WHERE id = $1',
+      [user.id],
+    );
+    expect(status.rows[0].status).toBe('deleted');
+    const incident = await dbService.pool.query(
+      `SELECT status, type, provider_subscription_id, reason
+       FROM integration_incidents
+       WHERE provider_subscription_id = $1`,
+      [providerSubscriptionId],
+    );
+    expect(incident.rows).toEqual([
+      {
+        status: 'open',
+        type: 'subscription_cancel',
+        provider_subscription_id: providerSubscriptionId,
+        reason: 'unknown:network',
+      },
+    ]);
   });
 
   test('account deletion is terminal, revokes sessions and releases email/Telegram identity', async () => {

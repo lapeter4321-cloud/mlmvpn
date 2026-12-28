@@ -32,6 +32,7 @@ describe('paid periods, subscriptions and renewals — M3-04', () => {
   let usersRepository;
   let billing;
   let periods;
+  let referralRecalculations;
   let previousEnv;
 
   beforeAll(async () => {
@@ -46,7 +47,12 @@ describe('paid periods, subscriptions and renewals — M3-04', () => {
     dbService = new DatabaseService();
     usersRepository = new UsersRepository(dbService);
     billing = new BillingRepository(dbService);
-    periods = new PaidPeriodService(dbService, billing);
+    referralRecalculations = [];
+    periods = new PaidPeriodService(dbService, billing, {
+      recalculateForFundingChange: async (accountId) => {
+        referralRecalculations.push(accountId);
+      },
+    });
   }, 180_000);
 
   afterAll(async () => {
@@ -65,6 +71,7 @@ describe('paid periods, subscriptions and renewals — M3-04', () => {
 
   beforeEach(async () => {
     await truncateAuthTables(dbService.pool);
+    referralRecalculations.length = 0;
   });
 
   async function account(email) {
