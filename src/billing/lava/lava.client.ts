@@ -414,6 +414,7 @@ export class LavaClient {
     options: {
       subscriptionId?: string;
       limit?: number;
+      startingAfter?: string;
     } = {},
   ): Promise<LavaCallResult<LavaPage<LavaRenewal>>> {
     const params = new URLSearchParams();
@@ -424,6 +425,9 @@ export class LavaClient {
       'limit',
       String(Math.max(1, Math.min(options.limit ?? 50, 100))),
     );
+    if (options.startingAfter) {
+      params.set('startingAfter', options.startingAfter);
+    }
     return this.getRead(
       `/api/v1/renewals?${params.toString()}`,
       (value) => normalizePage(value, normalizeRenewal),

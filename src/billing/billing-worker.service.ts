@@ -126,8 +126,14 @@ export class BillingWorkerService
     await this.safeReconcile('unknown payment intents', () =>
       this.reconciliation.reconcileUnknownPaymentIntents(),
     );
+    await this.safeReconcile('pending payment intents', () =>
+      this.reconciliation.reconcilePendingPaymentIntents(),
+    );
     await this.safeReconcile('unknown renewals', () =>
       this.reconciliation.reconcileUnknownRenewals(),
+    );
+    await this.safeReconcile('missed renewals', () =>
+      this.reconciliation.reconcileMissedRenewals(),
     );
     await this.safeReconcile('unknown subscriptions', () =>
       this.reconciliation.reconcileUnknownSubscriptions(),

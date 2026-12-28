@@ -566,6 +566,23 @@ describe('Lava API client — M3-02 contract (1.24.0)', () => {
     );
   });
 
+  test('search and renewal cursors are passed to Lava', async () => {
+    mock.setHandler(({ res }) => {
+      jsonResponse(res, 200, { data: [], hasMore: false });
+    });
+    await client.searchPaymentIntents('buyer@example.test', 'pi_prev');
+    await client.listRenewals({
+      subscriptionId: 'sub_1',
+      startingAfter: 'rn_prev',
+    });
+    expect(mock.requests[0].url).toBe(
+      '/api/v1/payment-intents/search?query=buyer%40example.test&limit=50&startingAfter=pi_prev',
+    );
+    expect(mock.requests[1].url).toBe(
+      '/api/v1/renewals?subscriptionId=sub_1&limit=50&startingAfter=rn_prev',
+    );
+  });
+
   test('invalid request is rejected locally without an HTTP call', async () => {
     const result = await client.createInvoice({
       offerId: '',
