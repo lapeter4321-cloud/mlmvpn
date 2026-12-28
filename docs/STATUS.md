@@ -12,15 +12,15 @@
 
 | Статус | Пакетов |
 | --- | ---: |
-| backlog | 1 |
-| blocked | 1 |
+| backlog | 0 |
+| blocked | 2 |
 | ready | 0 |
-| in_progress | 1 |
+| in_progress | 0 |
 | in_review | 0 |
 | changes_requested | 0 |
 | approved | 0 |
 | merged | 0 |
-| done | 30 |
+| done | 31 |
 | Итого | 33 |
 
 ## Пакеты
@@ -58,12 +58,12 @@
 | M3-04 | M3 | Paid periods, subscriptions and renewals | done | M3-01, M3-02, M3-03 | APPROVE |
 | M3-05 | M3 | Refunds, chargebacks, real FundingFactPort and deletion cancellation | done | M3-04, M2-04, M2-06, M1-04, M0-13 | APPROVE |
 | M3-06 | M3 | Reconciliation and integration incidents | done | M3-05 | APPROVE |
-| M3-07 | M3 | Lava test-mode E2E and public HTTPS staging | backlog | M3-06, M0-06B | — |
-| M3-08 | M3 | M3 exit: lifecycle financial events and missed-webhook reconciliation | in_progress | M3-06 | — |
+| M3-07 | M3 | Lava test-mode E2E and public HTTPS staging | blocked | M3-06, M0-06B | — |
+| M3-08 | M3 | M3 exit: lifecycle financial events and missed-webhook reconciliation | done | M3-06 | APPROVE |
 
 ## В работе (in_progress)
 
-- M3-08 — M3 exit: lifecycle financial events and missed-webhook reconciliation (owner: orchestrator; с 2026-12-28)
+- нет
 
 ## На ревью (in_review)
 
@@ -72,6 +72,7 @@
 ## Заблокировано (blocked)
 
 - M0-06B — External contract live access validation (причина: Ожидает: владелец предоставит CYV-доступ, когда он реально понадобится (2-месячное окно начнётся с момента предоставления); тестовый аккаунт/оффер Lava; Telegram-бот/HTTPS; домен/DNS Resend; публичный HTTPS staging для внешних callback'ов (локальный M0-10 staging для этого не подходит).)
+- M3-07 — Lava test-mode E2E and public HTTPS staging (причина: M0-06B is blocked: owner must provide Lava test account/offer, public HTTPS staging/callback, and the remaining live provider access. M3-07 cannot produce live evidence until then.)
 
 ## Следующие eligible пакеты
 

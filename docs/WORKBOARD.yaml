@@ -80,10 +80,9 @@ milestones:
   - Staging smoke и приёмка владельца.
   - 'Удаление аккаунта: автоматическая отмена активной Lava-подписки; начавшийся/использованный период не возвращается, будущий
     не начавшийся — по §4.4.'
-  note: 'M3 code packages M3-01..M3-06 done; M3-07 live remains blocked by M0-06B. M3-08 closes the non-live M3 exit gaps
-    for lifecycle financial events and missed/pending-webhook reconciliation. Still before M3 exit: production invoice/payment
-    initiation route (needs offer/price config), chargeback.confirmed caller, renewal refund/chargeback correlation, future_period_refund
-    workflow, live Lava E2E.'
+  note: 'M3 code packages M3-01..M3-06 and M3-08 done. M3-07 live Lava E2E remains blocked by M0-06B. M3 exit still requires:
+    production invoice/payment initiation route (needs offer/price config), chargeback.confirmed caller, renewal refund/chargeback
+    correlation, future_period_refund provider workflow, and live Lava E2E.'
   owner_accepted_at: '2026-12-28'
   owner_accepted_by: owner
   owner_acceptance_ref: 'chat: принимаю m3'
@@ -3456,7 +3455,7 @@ packages:
   milestone: M3
   title: Lava test-mode E2E and public HTTPS staging
   type: ops
-  status: backlog
+  status: blocked
   depends_on:
   - M3-06
   - M0-06B
@@ -3488,8 +3487,15 @@ packages:
   - scripts/staging/
   - test/integration/
   critical: true
-  blocked_reason: null
-  history: []
+  blocked_reason: 'M0-06B is blocked: owner must provide Lava test account/offer, public HTTPS staging/callback, and the remaining
+    live provider access. M3-07 cannot produce live evidence until then.'
+  history:
+  - from: backlog
+    to: blocked
+    at: '2026-12-28'
+    by: orchestrator
+    reason: M0-06B remains blocked; live Lava E2E cannot run
+    ref: M3-06/M3-08 done
   human_gate: false
   review:
     required: true
@@ -3503,7 +3509,7 @@ packages:
   milestone: M3
   title: 'M3 exit: lifecycle financial events and missed-webhook reconciliation'
   type: feature
-  status: in_progress
+  status: done
   depends_on:
   - M3-06
   owner: orchestrator
@@ -3539,7 +3545,27 @@ packages:
   - worker/reconciliation tests
   - financial event idempotency tests
   - missed renewal and pending payment tests
-  evidence: []
+  evidence:
+  - 'Financial lifecycle events: payment.failed writes payment_failed atomically with terminal intent update (stable per-intent
+    dedupe, provider event id); subscription.cancelled/expired write subscription_cancelled/subscription_expired atomically
+    with subscription state, amount/currency pair and event time; webhook replay idempotent; late cancelled after expired
+    is recorded without regressing state.'
+  - 'Pending payment intents: due-task reconciliation reads provider before any action; completed/failed/cancelled reuse the
+    existing apply path and clear payment_intent/payment_intent_pending tasks; still pending/NEW remains on task backoff and
+    becomes a timeout incident after the cap.'
+  - 'Missed renewals: active subscriptions with due nextChargeAt and no active paid period are scanned via listRenewals (cursor
+    loop, 10-page truncation guard); terminal renewals are sorted by event time and applied through existing renewal idempotency;
+    failed renewal later completed is recovered; nonterminal/unknown renewals get tasks/incidents; provider subscription state
+    is refreshed; tasks cleared and incidents resolved where appropriate.'
+  - 'Task cleanup: webhook success/failure/renewal/subscription paths clear relevant reconciliation tasks; blocked pending
+    tasks create explicit timeout incidents.'
+  - 'Tests: worker 32/32 (after review), Lava client 22/22, full local 312/312, CI 52348610394, smoke worker/start pass, migration:check
+    pass; review APPROVE after one fix cycle; PR #95 merged 1c9f252.'
+  - 'Non-blocking residuals: test gaps for unknown missed renewal, late cancelled conflict, task clearing, expired replay,
+    >1 list page; stable lifecycle dedupe coalesces multiple distinct provider events per lifecycle; task clear does not resolve
+    stale incidents; nonterminal retry budget ~2h may be short for live Lava.'
+  - 'M3 exit still requires: production invoice/payment initiation route (offer/price config), chargeback.confirmed caller,
+    renewal refund/chargeback correlation, future_period_refund provider workflow, live Lava E2E M3-07 blocked by M0-06B.'
   risk: Provider list semantics and terminal renewal detection depend on live Lava; M3-08 uses official contract and local
     fakes.
   write_scope:
@@ -3560,12 +3586,56 @@ packages:
     by: orchestrator
     reason: lifecycle events and missed/pending reconciliation started; owner informed in status report
     ref: M3-07 blocked
+  - from: in_progress
+    to: in_review
+    at: '2026-12-28'
+    by: orchestrator
+    reason: lifecycle events, pending intents and missed renewals ready
+    ref: 6c3ca87
+  - from: in_review
+    to: changes_requested
+    at: '2026-12-28'
+    by: m3-08-review
+    reason: missed failed->success recovery, ordering, non-terminal/unknown semantics, pending timeout, task cleanup, test
+      gaps
+    ref: 6c3ca87
+  - from: changes_requested
+    to: in_progress
+    at: '2026-12-28'
+    by: orchestrator
+    reason: fixes and tests
+    ref: 9a7e4ec
+  - from: in_progress
+    to: in_review
+    at: '2026-12-28'
+    by: orchestrator
+    reason: ready
+    ref: 9a7e4ec
+  - from: in_review
+    to: approved
+    at: '2026-12-28'
+    by: m3-08-review
+    reason: APPROVE
+    ref: 9a7e4ec
+  - from: approved
+    to: merged
+    at: '2026-12-28'
+    by: orchestrator
+    reason: 'PR #95 merged'
+    ref: 1c9f25274882f1e53b2063b51abd0fa00e82b075
+  - from: merged
+    to: done
+    at: '2026-12-28'
+    by: orchestrator
+    reason: M3-08 closed
+    ref: 1c9f25274882f1e53b2063b51abd0fa00e82b075
   human_gate: false
   review:
     required: true
-    reviewer: null
-    verdict: null
-    base_sha: null
-    head_sha: null
-    approved_sha: null
-    ci_run: null
+    reviewer: m3-08-review
+    verdict: APPROVE
+    base_sha: d7a6b596efe1058c9915d6fe582c3b278371cced
+    head_sha: 9a7e4ec5b5ae43036019b433daf7a554c51bfef9
+    approved_sha: 9a7e4ec5b5ae43036019b433daf7a554c51bfef9
+    ci_run: 'GitHub Actions run 52348610394 (verify/integration/compose success) on 9a7e4ec; re-review: worker 32/32, client
+      22/22, typecheck/lint/migration:check'
