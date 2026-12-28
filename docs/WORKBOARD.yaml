@@ -62,11 +62,12 @@ milestones:
     корнями (DEC-0012/0013).
   - Конкурентные тесты, property-based тесты леса, отсутствие циклов.
   - Staging smoke и приёмка владельца.
-  note: 'All M2 packages including M2-06 hardening done. M2 awaits owner acceptance. Remaining follow-ups: real M3 FundingFactPort
-    and Q backfill with real paid facts.'
-  owner_accepted_at: '2026-12-27'
+  note: Owner accepted M2 on 2026-12-28; all 6 M2 packages done; M3 plan proposed. M2 remains active until M3 plan acceptance/transition.
+  owner_accepted_at: '2026-12-28'
   owner_accepted_by: owner
-  owner_acceptance_ref: 'chat: Принимаю план M2'
+  owner_acceptance_ref: 'chat: Принимаю M2'
+  plan_accepted_at: '2026-12-27'
+  plan_acceptance_ref: 'chat: Принимаю план M2'
 - id: M3
   title: Billing and Lava
   status: planned
@@ -79,6 +80,8 @@ milestones:
   - Staging smoke и приёмка владельца.
   - 'Удаление аккаунта: автоматическая отмена активной Lava-подписки; начавшийся/использованный период не возвращается, будущий
     не начавшийся — по §4.4.'
+  note: M3 plan proposed; awaiting owner acceptance. M3-07 live Lava E2E is gated by M0-06B (test access/offer + public HTTPS
+    staging).
 - id: M4
   title: CYV and entitlement
   status: planned
@@ -2704,3 +2707,359 @@ packages:
     head_sha: 84fb649114e34f63753e1b1796cce75771a92968
     approved_sha: 84fb649114e34f63753e1b1796cce75771a92968
     ci_run: GitHub Actions run 52278715802 (verify/integration/compose success) on 84fb649
+- id: M3-01
+  milestone: M3
+  title: Payment Ledger and billing model
+  type: feature
+  status: backlog
+  depends_on:
+  - M2-06
+  owner: orchestrator
+  goal: 'Создать внутренний Payment Ledger: payment intents, payments, subscriptions, renewals, paid periods и финансовые
+    события с идемпотентностью.'
+  scope_in:
+  - payment_intents, payments, subscriptions, renewals, paid_periods, financial_events
+  - 'provider correlation ids: paymentIntentId, subscriptionId, renewal id'
+  - unique/idempotency constraints and repository layer
+  - migrations and ledger tests
+  scope_out:
+  - Lava API calls (M3-02)
+  - period business rules (M3-04)
+  - webhook intake (M3-03)
+  inputs:
+  - ARCHITECTURE_BASELINE §4.1, §4.3, §4.4, §6.4, §6.5
+  - DEC-0020, DEC-0022
+  - M0-06A external contracts
+  deliverables:
+  - billing schema, migrations and repositories
+  - idempotent ledger writes
+  acceptance:
+  - Повторная обработка paymentIntentId/renewal id не создаёт второй платёж/период.
+  - Суммы, валюта, provider ids и финансовые события сохраняются; исходная успешная операция не переписывается.
+  tests:
+  - repository/idempotency tests
+  - constraint tests
+  evidence: []
+  risk: Смешение ledger и периодов может привести к двойному начислению; сначала фиксируем границы.
+  write_scope:
+  - src/billing/
+  - drizzle/
+  - test/billing/
+  critical: true
+  blocked_reason: null
+  history: []
+  human_gate: false
+  review:
+    required: true
+    reviewer: null
+    verdict: null
+    base_sha: null
+    head_sha: null
+    approved_sha: null
+    ci_run: null
+- id: M3-02
+  milestone: M3
+  title: Lava API v1.24/v3 adapter and invoice/payment creation
+  type: feature
+  status: backlog
+  depends_on:
+  - M3-01
+  - M0-06A
+  owner: orchestrator
+  goal: 'Реализовать Lava adapter: создание invoice/payment intent, paymentUrl, чтение payment-intents/renewals/subscriptions
+    v2 и отмену подписки.'
+  scope_in:
+  - Lava API client with auth, timeout/retry policy
+  - create invoice, get payment intent, get renewals/subscriptions, cancel subscription
+  - normalized provider errors and unknown-result signaling
+  - mock Lava contract tests
+  scope_out:
+  - real Lava test-mode calls (M3-07/M0-06B)
+  - webhook intake (M3-03)
+  inputs:
+  - ARCHITECTURE_BASELINE §3.3, §6.8, §8
+  - DEC-0020
+  - docs/EXTERNAL_CONTRACTS.md
+  deliverables:
+  - Lava adapter module and contract tests
+  acceptance:
+  - Adapter не повторяет неидемпотентные вызовы слепо; unknown результат возвращается вызывающему.
+  - Контракт v1.24/v3 покрыт mock-тестами; live-проверка выделена в M3-07.
+  tests:
+  - mock Lava contract tests
+  - error/timeout tests
+  evidence: []
+  risk: Живой Lava contract не проверен из-за M0-06B; mock не заменяет live acceptance.
+  write_scope:
+  - src/billing/
+  - src/config/env.ts
+  - .env.example
+  - test/billing/
+  critical: true
+  blocked_reason: null
+  history: []
+  human_gate: false
+  review:
+    required: true
+    reviewer: null
+    verdict: null
+    base_sha: null
+    head_sha: null
+    approved_sha: null
+    ci_run: null
+- id: M3-03
+  milestone: M3
+  title: Lava webhook v3 inbox, signature and quarantine
+  type: feature
+  status: backlog
+  depends_on:
+  - M3-01
+  - M3-02
+  owner: orchestrator
+  goal: Принимать webhook v3 с HMAC-Lava-Signature/Event-Id, сохранять inbox/quarantine и нормализовать события.
+  scope_in:
+  - raw webhook endpoint, HMAC-SHA256 verification, Lava-Event-Id dedupe
+  - webhook_events inbox/quarantine
+  - normalized event envelope version/eventId/eventType/createdAt/data.object
+  - replay/quarantine tests
+  scope_out:
+  - business period effects (M3-04)
+  - reconciliation worker (M3-06)
+  inputs:
+  - ARCHITECTURE_BASELINE §8, §9.2.1
+  - DEC-0020
+  - M3-01/M3-02
+  deliverables:
+  - webhook endpoint and inbox/quarantine
+  - signature/dedupe tests
+  acceptance:
+  - Неверная подпись отклоняется; duplicate eventId не применяется дважды; неизвестные/битые события остаются в quarantine
+    без потери.
+  tests:
+  - HMAC tests
+  - duplicate/replay tests
+  - quarantine tests
+  evidence: []
+  risk: Публичный webhook достижим только после M0-06B/HTTPS; локально проверяется mock-подписью.
+  write_scope:
+  - src/billing/
+  - src/reliability/
+  - src/app.setup.ts
+  - test/billing/
+  critical: true
+  blocked_reason: null
+  history: []
+  human_gate: false
+  review:
+    required: true
+    reviewer: null
+    verdict: null
+    base_sha: null
+    head_sha: null
+    approved_sha: null
+    ci_run: null
+- id: M3-04
+  milestone: M3
+  title: Paid periods, subscriptions and renewals
+  type: feature
+  status: backlog
+  depends_on:
+  - M3-01
+  - M3-02
+  - M3-03
+  owner: orchestrator
+  goal: Реализовать 30-дневные оплаченные периоды, ручные оплаты, recurring renewals и подписки по правилам §4.3.
+  scope_in:
+  - 30d UTC half-open periods [start, start+30d)
+  - manual payment extension after latest paid period
+  - recurring renewal by subscriptionId and renewal id
+  - no grace, idempotency, provider timestamp
+  - period/subscription history
+  scope_out:
+  - real paid-period FundingFactPort (M3-05)
+  - refund/chargeback corrections (M3-05)
+  - Lava live test-mode (M3-07)
+  inputs:
+  - ARCHITECTURE_BASELINE §4.3, §4.4, §6.5
+  - DEC-0020
+  - M3-01..M3-03
+  deliverables:
+  - period/subscription services and tests
+  acceptance:
+  - Ручная оплата добавляет ровно 30 дней после самого позднего периода; повторный paymentIntentId не добавляет период.
+  - Recurring renewal по renewal id создаёт ровно один период; failed renewal не даёт grace/trial.
+  tests:
+  - period boundary tests
+  - renewal/idempotency tests
+  - subscription history tests
+  evidence: []
+  risk: Ошибочная дата/идемпотентность может дать бесплатный доступ; периодные правила критичны.
+  write_scope:
+  - src/billing/
+  - test/billing/
+  critical: true
+  blocked_reason: null
+  history: []
+  human_gate: false
+  review:
+    required: true
+    reviewer: null
+    verdict: null
+    base_sha: null
+    head_sha: null
+    approved_sha: null
+    ci_run: null
+- id: M3-05
+  milestone: M3
+  title: Refunds, chargebacks, real FundingFactPort and deletion cancellation
+  type: feature
+  status: backlog
+  depends_on:
+  - M3-04
+  - M2-04
+  - M2-06
+  - M1-04
+  - M0-13
+  owner: orchestrator
+  goal: Реализовать возвраты/chargeback, реальный FundingFactPort с пересчётом квалификации и отмену Lava-подписки при удалении
+    аккаунта.
+  scope_in:
+  - full refund only before period start; chargeback confirmation vs initiated
+  - paid period cancellation/adjustment and Q recalculation
+  - real FundingFactPort and backfill after real paid facts
+  - cancel active Lava subscription on account deletion; unknown/error -> incident/reconciliation
+  scope_out:
+  - live Lava test-mode (M3-07)
+  - production deploy (M8)
+  inputs:
+  - ARCHITECTURE_BASELINE §4.4, §4.5, §4.9, §6.6, §8.8
+  - DEC-0022, M0-13
+  - M2 FundingFactPort/backfill
+  deliverables:
+  - refund/chargeback handling, real port, deletion cancellation integration
+  acceptance:
+  - Полный возврат до старта отменяет платёж как основание; chargeback.initiated не отменяет доступ; confirmed chargeback
+    пересчитывает Q.
+  - Удаление аккаунта инициирует отмену Lava-подписки; unknown создаёт incident/reconciliation; удаление остаётся терминальным.
+  tests:
+  - refund/chargeback tests
+  - FundingFactPort/Q tests
+  - deletion cancellation mock tests
+  evidence: []
+  risk: Живая отмена Lava и неизвестный результат требуют reconciliation; live-проверка в M3-07.
+  write_scope:
+  - src/billing/
+  - src/referrals/
+  - src/auth/account-deletion.service.ts
+  - test/billing/
+  - test/referrals/
+  - test/auth/
+  critical: true
+  blocked_reason: null
+  history: []
+  human_gate: false
+  review:
+    required: true
+    reviewer: null
+    verdict: null
+    base_sha: null
+    head_sha: null
+    approved_sha: null
+    ci_run: null
+- id: M3-06
+  milestone: M3
+  title: Reconciliation and integration incidents
+  type: ops
+  status: backlog
+  depends_on:
+  - M3-05
+  owner: orchestrator
+  goal: Добавить reconciliation неизвестных платежей/продлений/подписок и integration incidents без слепых повторов.
+  scope_in:
+  - reconcile unknown payment intents/renewals/subscriptions
+  - integration_incidents and operator evidence
+  - safe retry/worker policy
+  - unknown result not blindly retried
+  scope_out:
+  - live Lava access (M3-07)
+  - production deploy (M8)
+  inputs:
+  - ARCHITECTURE_BASELINE §8.8, §11, §6.11
+  - DEC-0020, DEC-0022
+  - M3-05
+  deliverables:
+  - reconciliation worker/services and incident records
+  - tests for unknown outcomes
+  acceptance:
+  - Unknown payment/renewal/subscription reconciled by provider read before retry.
+  - Incident history is durable; no blind duplicate charge.
+  tests:
+  - reconciliation tests
+  - incident tests
+  - worker tests
+  evidence: []
+  risk: Без live Lava можно проверить только mock-сценарии.
+  write_scope:
+  - src/billing/
+  - src/reliability/
+  - test/billing/
+  - scripts/
+  critical: true
+  blocked_reason: null
+  history: []
+  human_gate: false
+  review:
+    required: true
+    reviewer: null
+    verdict: null
+    base_sha: null
+    head_sha: null
+    approved_sha: null
+    ci_run: null
+- id: M3-07
+  milestone: M3
+  title: Lava test-mode E2E and public HTTPS staging
+  type: ops
+  status: backlog
+  depends_on:
+  - M3-06
+  - M0-06B
+  owner: orchestrator
+  goal: 'Провести live Lava test-mode E2E: оплата, webhook v3, recurring, ручное продление, failed renewal и reconciliation.'
+  scope_in:
+  - Lava test account/offer access
+  - public HTTPS webhook callback for Lava
+  - payment/webhook/subscription/renewal/reconciliation E2E
+  - local/public staging evidence
+  scope_out:
+  - production deploy (M8)
+  - production keys
+  inputs:
+  - M0-06B live access validation
+  - M0-10 staging
+  - M3-01..M3-06
+  deliverables:
+  - Lava test-mode E2E evidence and staging smoke
+  acceptance:
+  - Live Lava test-mode scenarios подтверждены; webhook v3 доставляется на публичный HTTPS; unknown/error сценарии reconcile;
+    evidence приложены.
+  tests:
+  - live Lava test-mode E2E
+  - staging smoke
+  evidence: []
+  risk: 'Заблокировано M0-06B: нужны Lava test access/offer и публичный HTTPS staging; без них M3 не закрывается.'
+  write_scope:
+  - scripts/staging/
+  - test/integration/
+  critical: true
+  blocked_reason: null
+  history: []
+  human_gate: false
+  review:
+    required: true
+    reviewer: null
+    verdict: null
+    base_sha: null
+    head_sha: null
+    approved_sha: null
+    ci_run: null
