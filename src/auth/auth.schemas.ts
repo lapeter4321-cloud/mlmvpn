@@ -3,6 +3,7 @@ import { z } from 'zod';
 export const magicLinkRequestSchema = z.strictObject({
   email: z.email(),
   redirectTo: z.string().startsWith('/').optional(),
+  referralToken: z.string().trim().min(1).max(256).optional(),
 });
 
 export type MagicLinkRequest = z.infer<typeof magicLinkRequestSchema>;

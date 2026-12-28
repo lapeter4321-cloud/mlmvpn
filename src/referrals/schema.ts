@@ -56,6 +56,24 @@ export const referralLinks = pgTable('referral_links', {
 });
 
 /**
+ * A referral token waiting for a new account to be established. Keys are
+ * prefixed (`email:` | `oidc:`) so the two identity flows cannot collide.
+ * Rows are single-use and expire with the sign-in transaction window.
+ */
+export const pendingReferrals = pgTable(
+  'pending_referrals',
+  {
+    key: text('key').primaryKey(),
+    referralToken: text('referral_token').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index('pending_referrals_expires_at_idx').on(table.expiresAt),
+  ],
+);
+
+/**
  * Current qualification result for an active account. Deleted accounts have
  * no row: Q(u) requires A(u), and deletion removes the node from the graph.
  */

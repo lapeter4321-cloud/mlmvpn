@@ -70,6 +70,10 @@ export class ReferralLinkService {
     return (await this.findActiveInviter(token)) !== null;
   }
 
+  async resolveInviterId(token: string): Promise<string | null> {
+    return this.findActiveInviter(token);
+  }
+
   /**
    * Explicitly attach/reparent the signed-in account to the link owner. The
    * token is revalidated here, not trusted from a previous resolution.

@@ -6,7 +6,9 @@ import {
   type OidcProfile,
   type OidcResolveContext,
 } from '@nestjs/authentication';
+import { PendingReferralService } from '../referrals/pending-referral.service.js';
 import { UsersRepository } from '../users/users.repository.js';
+import { currentOidcReferralState } from './oidc-referral.context.js';
 
 /**
  * Telegram numeric user id is a separate claim from the OIDC subject. M0-04
@@ -30,6 +32,7 @@ export function requireTelegramUserId(profile: OidcProfile): number {
 export class OidcAccountLinker extends OidcAccountResolver {
   constructor(
     private readonly users: UsersRepository,
+    private readonly pendingReferrals: PendingReferralService,
     registry: AuthenticationRegistry,
   ) {
     super();
@@ -50,20 +53,36 @@ export class OidcAccountLinker extends OidcAccountResolver {
       throw new ForbiddenException('Only Telegram OIDC is configured for this spike');
     }
     const telegramUserId = requireTelegramUserId(profile);
+    const state = currentOidcReferralState();
 
-    const user = context.linkTo
-      ? await this.users.linkTelegramIdentity(
-          context.linkTo.id,
-          profile.subject,
-          telegramUserId,
-        )
-      : await this.users.findOrCreateTelegramUser(
-          profile.subject,
-          telegramUserId,
-        );
+    if (context.linkTo) {
+      const linked = await this.users.linkTelegramIdentity(
+        context.linkTo.id,
+        profile.subject,
+        telegramUserId,
+      );
+      return linked.status === 'active' ? linked : null;
+    }
 
-    // A deleted Telegram account is terminal: its identity stays attached to
-    // the deleted row, so it must not sign in and must not create a second row.
-    return user.status === 'active' ? user : null;
+    const hadIdentity = await this.users.findIdentity('telegram', profile.subject);
+    const user = await this.users.findOrCreateTelegramUser(
+      profile.subject,
+      telegramUserId,
+    );
+
+    if (user.status !== 'active') {
+      if (state) {
+        await this.pendingReferrals.clearForOidc(state);
+      }
+      return null;
+    }
+    if (state) {
+      if (hadIdentity) {
+        await this.pendingReferrals.clearForOidc(state);
+      } else {
+        await this.pendingReferrals.attachForNewOidc(state, user.id);
+      }
+    }
+    return user;
   }
 }
