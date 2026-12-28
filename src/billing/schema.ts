@@ -1,0 +1,291 @@
+import { sql } from 'drizzle-orm';
+import {
+  bigint,
+  check,
+  index,
+  integer,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
+import { users } from '../users/schema.js';
+
+const createdAt = () =>
+  timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
+
+const updatedAt = () =>
+  timestamp('updated_at', { withTimezone: true }).notNull().defaultNow();
+
+/**
+ * Payment intents are internal payment attempts. The provider may not have
+ * assigned an external id yet; a repeated internal idempotency key or repeated
+ * provider id always resolves to the same intent.
+ */
+export const billingPaymentIntents = pgTable(
+  'billing_payment_intents',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    accountId: uuid('account_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    provider: text('provider').notNull(),
+    providerPaymentIntentId: text('provider_payment_intent_id'),
+    offerId: text('offer_id'),
+    amountMinor: bigint('amount_minor', { mode: 'number' }).notNull(),
+    currency: text('currency').notNull(),
+    type: text('type', {
+      enum: ['one_time', 'subscription'],
+    }).notNull(),
+    status: text('status', {
+      enum: ['new', 'pending', 'completed', 'failed', 'cancelled', 'unknown'],
+    })
+      .notNull()
+      .default('new'),
+    paymentUrl: text('payment_url'),
+    idempotencyKey: text('idempotency_key').notNull().unique(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex('billing_payment_intents_provider_external_uq').on(
+      table.provider,
+      table.providerPaymentIntentId,
+    ),
+    index('billing_payment_intents_account_idx').on(table.accountId),
+    check(
+      'billing_payment_intents_amount_nonnegative',
+      sql`${table.amountMinor} >= 0`,
+    ),
+    check(
+      'billing_payment_intents_currency_len',
+      sql`char_length(${table.currency}) = 3`,
+    ),
+  ],
+);
+
+export const billingSubscriptions = pgTable(
+  'billing_subscriptions',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    accountId: uuid('account_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    provider: text('provider').notNull(),
+    providerSubscriptionId: text('provider_subscription_id').notNull(),
+    offerId: text('offer_id'),
+    firstPaymentIntentId: uuid('first_payment_intent_id').references(
+      () => billingPaymentIntents.id,
+      { onDelete: 'restrict' },
+    ),
+    status: text('status', {
+      enum: ['active', 'cancelled', 'failed', 'expired', 'unknown'],
+    })
+      .notNull()
+      .default('active'),
+    accessEndsAt: timestamp('access_ends_at', { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex('billing_subscriptions_provider_external_uq').on(
+      table.provider,
+      table.providerSubscriptionId,
+    ),
+    index('billing_subscriptions_account_idx').on(table.accountId),
+  ],
+);
+
+export const billingRenewals = pgTable(
+  'billing_renewals',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    accountId: uuid('account_id').references(() => users.id, {
+      onDelete: 'restrict',
+    }),
+    provider: text('provider').notNull(),
+    providerRenewalId: text('provider_renewal_id').notNull(),
+    subscriptionId: uuid('subscription_id').references(
+      () => billingSubscriptions.id,
+      { onDelete: 'restrict' },
+    ),
+    status: text('status', {
+      enum: ['succeeded', 'failed', 'unknown'],
+    })
+      .notNull()
+      .default('unknown'),
+    amountMinor: bigint('amount_minor', { mode: 'number' }).notNull(),
+    currency: text('currency').notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex('billing_renewals_provider_external_uq').on(
+      table.provider,
+      table.providerRenewalId,
+    ),
+    index('billing_renewals_subscription_idx').on(table.subscriptionId),
+    check('billing_renewals_amount_nonnegative', sql`${table.amountMinor} >= 0`),
+    check('billing_renewals_currency_len', sql`char_length(${table.currency}) = 3`),
+    check('billing_renewals_attempts_nonnegative', sql`${table.attempts} >= 0`),
+  ],
+);
+
+/**
+ * A confirmed successful payment. There is at most one payment per payment
+ * intent and at most one per renewal; the source XOR prevents ambiguous rows.
+ * The original successful row is never overwritten by refunds/chargebacks.
+ */
+export const billingPayments = pgTable(
+  'billing_payments',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    accountId: uuid('account_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    provider: text('provider').notNull(),
+    paymentIntentId: uuid('payment_intent_id').references(
+      () => billingPaymentIntents.id,
+      { onDelete: 'restrict' },
+    ),
+    renewalId: uuid('renewal_id').references(() => billingRenewals.id, {
+      onDelete: 'restrict',
+    }),
+    subscriptionId: uuid('subscription_id').references(
+      () => billingSubscriptions.id,
+      { onDelete: 'restrict' },
+    ),
+    amountMinor: bigint('amount_minor', { mode: 'number' }).notNull(),
+    currency: text('currency').notNull(),
+    paidAt: timestamp('paid_at', { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex('billing_payments_payment_intent_uq').on(table.paymentIntentId),
+    uniqueIndex('billing_payments_renewal_uq').on(table.renewalId),
+    index('billing_payments_account_idx').on(table.accountId),
+    check('billing_payments_amount_nonnegative', sql`${table.amountMinor} >= 0`),
+    check('billing_payments_currency_len', sql`char_length(${table.currency}) = 3`),
+    check(
+      'billing_payments_source_xor',
+      sql`(${table.paymentIntentId} IS NOT NULL) <> (${table.renewalId} IS NOT NULL)`,
+    ),
+  ],
+);
+
+export const billingPaidPeriods = pgTable(
+  'billing_paid_periods',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    accountId: uuid('account_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    subscriptionId: uuid('subscription_id').references(
+      () => billingSubscriptions.id,
+      { onDelete: 'restrict' },
+    ),
+    paymentId: uuid('payment_id').references(() => billingPayments.id, {
+      onDelete: 'restrict',
+    }),
+    renewalId: uuid('renewal_id').references(() => billingRenewals.id, {
+      onDelete: 'restrict',
+    }),
+    startAt: timestamp('start_at', { withTimezone: true }).notNull(),
+    endAt: timestamp('end_at', { withTimezone: true }).notNull(),
+    status: text('status', { enum: ['active', 'cancelled'] })
+      .notNull()
+      .default('active'),
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex('billing_paid_periods_payment_uq').on(table.paymentId),
+    uniqueIndex('billing_paid_periods_renewal_uq').on(table.renewalId),
+    index('billing_paid_periods_account_idx').on(table.accountId),
+    check('billing_paid_periods_time_order', sql`${table.endAt} > ${table.startAt}`),
+    check(
+      'billing_paid_periods_source_xor',
+      sql`(${table.paymentId} IS NOT NULL) <> (${table.renewalId} IS NOT NULL)`,
+    ),
+  ],
+);
+
+/**
+ * Append-only financial audit. The original successful payment remains;
+ * refund/chargeback and lifecycle adjustments are separate rows keyed by a
+ * dedupe key from the provider event or reconciliation.
+ */
+export const billingFinancialEvents = pgTable(
+  'billing_financial_events',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    accountId: uuid('account_id').references(() => users.id, {
+      onDelete: 'restrict',
+    }),
+    provider: text('provider').notNull(),
+    providerEventId: text('provider_event_id'),
+    dedupeKey: text('dedupe_key').notNull().unique(),
+    type: text('type', {
+      enum: [
+        'payment_succeeded',
+        'payment_failed',
+        'renewal_succeeded',
+        'renewal_failed',
+        'refund_succeeded',
+        'chargeback_initiated',
+        'chargeback_confirmed',
+        'subscription_cancelled',
+        'subscription_expired',
+      ],
+    }).notNull(),
+    paymentId: uuid('payment_id').references(() => billingPayments.id, {
+      onDelete: 'restrict',
+    }),
+    paymentIntentId: uuid('payment_intent_id').references(
+      () => billingPaymentIntents.id,
+      { onDelete: 'restrict' },
+    ),
+    subscriptionId: uuid('subscription_id').references(
+      () => billingSubscriptions.id,
+      { onDelete: 'restrict' },
+    ),
+    renewalId: uuid('renewal_id').references(() => billingRenewals.id, {
+      onDelete: 'restrict',
+    }),
+    amountMinor: bigint('amount_minor', { mode: 'number' }),
+    currency: text('currency'),
+    occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index('billing_financial_events_account_idx').on(table.accountId),
+    index('billing_financial_events_payment_idx').on(table.paymentId),
+    check(
+      'billing_financial_events_amount_nonnegative',
+      sql`${table.amountMinor} IS NULL OR ${table.amountMinor} >= 0`,
+    ),
+    check(
+      'billing_financial_events_currency_len',
+      sql`${table.currency} IS NULL OR char_length(${table.currency}) = 3`,
+    ),
+    check(
+      'billing_financial_events_amount_currency_pair',
+      sql`(${table.amountMinor} IS NULL) = (${table.currency} IS NULL)`,
+    ),
+  ],
+);
