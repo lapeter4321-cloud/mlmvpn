@@ -80,7 +80,8 @@ milestones:
   - Staging smoke и приёмка владельца.
   - 'Удаление аккаунта: автоматическая отмена активной Lava-подписки; начавшийся/использованный период не возвращается, будущий
     не начавшийся — по §4.4.'
-  note: M3 active. M3-01..M3-03 done; M3-04 paid periods/renewals in progress. M3-07 live Lava E2E remains gated by M0-06B.
+  note: M3 active. M3-01..M3-04 done; M3-05 refunds/chargebacks/real FundingFactPort/deletion cancellation next. M3-07 live
+    Lava E2E remains gated by M0-06B.
   owner_accepted_at: '2026-12-28'
   owner_accepted_by: owner
   owner_acceptance_ref: 'chat: принимаю m3'
@@ -3079,7 +3080,7 @@ packages:
   milestone: M3
   title: Paid periods, subscriptions and renewals
   type: feature
-  status: in_progress
+  status: done
   depends_on:
   - M3-01
   - M3-02
@@ -3109,7 +3110,28 @@ packages:
   - period boundary tests
   - renewal/idempotency tests
   - subscription history tests
-  evidence: []
+  evidence:
+  - 'Manual payment confirmation: 30×24h UTC half-open period, start at provider paidAt with no period, or after latest active
+    period; no backfill of gaps; exact end-boundary tested. Transaction-scoped per-account pg_advisory_xact_lock serializes
+    concurrent manual payments into contiguous periods.'
+  - 'Payment intent validation and advancement: account/provider/amount/currency checked; intent atomically moved to completed;
+    failed/cancelled intents rejected. Manual payment idempotent by paymentIntentId; payment and period uniqueness tested.'
+  - 'Recurring renewals: subscription/account validation; providerRenewalId idempotency; success starts at provider occurredAt;
+    failed renewal records no payment/period and no grace; failed->succeeded retry now supported with actual success time;
+    success->late failure rejected; early overlapping renewal rejected with rollback.'
+  - 'Subscription registration: optional manual subscription snapshot creates/updates subscription, links firstPaymentIntentId,
+    and links payment/period subscriptionId; existing subscriptionId path validated.'
+  - 'Financial audit: transaction-scoped append; payment_succeeded, renewal_succeeded, renewal_failed with payment/renewal
+    dedupe keys; duplicate calls idempotent; failed->success retains both events.'
+  - 'Provider-id correlation: public findPaymentIntentByProviderPaymentIntentId, findSubscriptionByProviderSubscriptionId,
+    findRenewalByProviderRenewalId.'
+  - 'M3-01 contract adjustment: non-succeeded renewal time may advance to real attempt/success time; succeeded status/time
+    immutable; M3-01 repository test updated; amount/currency/correlation write-once remains.'
+  - 'Tests: paid-period 16/16, M3-01 repository 8/8, full 269/269; CI 52313032764; review APPROVE after fixes; PR #86 merged
+    5392495.'
+  - 'Residuals: no worker/webhook processing wiring (M3-06/M3-07); subscription status transitions from cancellation/failure
+    and cancellation/expiry tests not implemented; early-renewal incident persistence deferred to M3-06; dedupe keys hardcode
+    lava prefix; no UI calls.'
   risk: Ошибочная дата/идемпотентность может дать бесплатный доступ; периодные правила критичны.
   write_scope:
   - src/billing/
@@ -3129,15 +3151,57 @@ packages:
     by: orchestrator
     reason: M3-03 done; starting paid periods/subscriptions/renewals
     ref: M3 active
+  - from: in_progress
+    to: in_review
+    at: '2026-12-28'
+    by: orchestrator
+    reason: paid period/renewal service ready
+    ref: 0e6037c
+  - from: in_review
+    to: changes_requested
+    at: '2026-12-28'
+    by: m3-04-review
+    reason: failed->success renewal, intent status, financial events and provider-id lookups required
+    ref: 0e6037c
+  - from: changes_requested
+    to: in_progress
+    at: '2026-12-28'
+    by: orchestrator
+    reason: retry transitions/time, intent completion, audit events, provider lookups and tests
+    ref: 87c83b8
+  - from: in_progress
+    to: in_review
+    at: '2026-12-28'
+    by: orchestrator
+    reason: fixes ready
+    ref: 87c83b8
+  - from: in_review
+    to: approved
+    at: '2026-12-28'
+    by: m3-04-review
+    reason: APPROVE
+    ref: 87c83b8
+  - from: approved
+    to: merged
+    at: '2026-12-28'
+    by: orchestrator
+    reason: 'PR #86 merged'
+    ref: 53924957ad86dd2b46ab654fe2f06c9f4754b705
+  - from: merged
+    to: done
+    at: '2026-12-28'
+    by: orchestrator
+    reason: M3-04 closed
+    ref: 53924957ad86dd2b46ab654fe2f06c9f4754b705
   human_gate: false
   review:
     required: true
-    reviewer: null
-    verdict: null
-    base_sha: null
-    head_sha: null
-    approved_sha: null
-    ci_run: null
+    reviewer: m3-04-review
+    verdict: APPROVE
+    base_sha: 54dcf738115365a6febc9dceb91092d4c42c4ed8
+    head_sha: 87c83b8fdfa0ca04c1147e10f2cc40b1af4a5426
+    approved_sha: 87c83b8fdfa0ca04c1147e10f2cc40b1af4a5426
+    ci_run: GitHub Actions run 52313032764 (verify/integration/compose success) on 87c83b8
 - id: M3-05
   milestone: M3
   title: Refunds, chargebacks, real FundingFactPort and deletion cancellation
